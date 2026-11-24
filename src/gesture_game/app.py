@@ -1,87 +1,135 @@
-"""GestureGame controller mouse: run from a terminal, no website and no camera.
+"""GestureGame controller mouse with a small local web page to arm it. No camera.
 
-Connects to the XIAO ESP32S3 controller (USB or Bluetooth), arms by itself once the controller is
-calibrated and no button is held, and drives the macOS pointer. Press the thumb (MOVE) button to
-turn pointer movement on or off. Ctrl+C quits.
-
-Usage: uv run gesture-game [--ble] [--name GestureGame-XXXX] [--port /dev/cu.usbmodemXXXX]
+Run ``uv run gesture-game`` and open http://127.0.0.1:8000. The page shows the controller and
+has Arm / Disarm / Recalibrate gyro. Once armed, press the thumb (MOVE) button to turn pointer
+movement on or off.
 """
 
 from __future__ import annotations
 
 import argparse
-import time
+from contextlib import asynccontextmanager
+from ipaddress import ip_address
+from pathlib import Path
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
 
 from .accessibility import create_desktop_probe
 from .config import Settings
 from .controller import BleControllerReader, ControllerState, SerialControllerReader
 from .keys import KeyboardControlError, create_key_sink
 from .mouse_control import MouseControlError, MouseController, MouseSettings
-from .mouse_output import create_mouse_sink
+from .mouse_output import MouseSink, create_mouse_sink
 
-FAULT_RETRY_S = 2.0
+STATIC = Path(__file__).with_name("static")
 
 
-def build(settings: Settings) -> tuple[SerialControllerReader | BleControllerReader, MouseController]:
-    state = ControllerState(enabled=True, timeout_ms=settings.controller_timeout_ms)
-    reader: SerialControllerReader | BleControllerReader
-    if settings.controller_transport == "ble":
-        reader = BleControllerReader(state, name=settings.controller_ble_name)
-    else:
-        reader = SerialControllerReader(state, port=settings.controller_port)
+def local_request(request: Request) -> bool:
+    """Only a page opened on this Mac through localhost may arm the pointer."""
+    if request.client is None:
+        return False
     try:
-        keys = create_key_sink(True)
-    except KeyboardControlError:
-        keys = None  # Not macOS: Escape / Enter / arrow taps are skipped.
+        host = request.url.hostname
+        return ip_address(request.client.host).is_loopback and (
+            host == "localhost" or (host is not None and ip_address(host).is_loopback)
+        )
+    except ValueError:
+        return False
+
+
+async def require_local(request: Request) -> None:
+    if not local_request(request):
+        raise HTTPException(403, "Open the page on this Mac through http://127.0.0.1 to arm the mouse")
+
+
+def create_app(
+    settings: Settings | None = None,
+    controller_reader: SerialControllerReader | BleControllerReader | None = None,
+    mouse_sink: MouseSink | None = None,
+    keys=None,
+    desktop=None,
+) -> FastAPI:
+    config = settings or Settings()
+    if controller_reader is not None:
+        controller = controller_reader
+    else:
+        state = ControllerState(enabled=True, timeout_ms=config.controller_timeout_ms)
+        if config.controller_transport == "ble":
+            controller = BleControllerReader(state, name=config.controller_ble_name)
+        else:
+            controller = SerialControllerReader(state, port=config.controller_port)
+    if keys is None:
+        try:
+            keys = create_key_sink(True)
+        except KeyboardControlError:
+            keys = None  # Not macOS: Escape / Enter / arrow taps are skipped.
     mouse = MouseController(
-        create_mouse_sink(True),
-        state,
+        mouse_sink if mouse_sink is not None else create_mouse_sink(True),
+        controller.state,
         settings=MouseSettings(
-            axis_x=settings.mouse_axis_x,
-            axis_y=settings.mouse_axis_y,
-            axis_yaw=settings.mouse_axis_yaw,
-            gain_slow=MouseSettings.gain_slow * settings.mouse_gain,
-            gain_fast=MouseSettings.gain_fast * settings.mouse_gain,
+            axis_x=config.mouse_axis_x,
+            axis_y=config.mouse_axis_y,
+            axis_yaw=config.mouse_axis_yaw,
+            gain_slow=MouseSettings.gain_slow * config.mouse_gain,
+            gain_fast=MouseSettings.gain_fast * config.mouse_gain,
         ),
         keys=keys,
-        desktop=create_desktop_probe(True),
+        desktop=desktop if desktop is not None else create_desktop_probe(True),
     )
-    return reader, mouse
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        controller.start()
+        mouse.start()
+        try:
+            yield
+        finally:
+            mouse.stop()
+            controller.stop()
 
-def try_arm(mouse: MouseController, now: float, faulted_at: float | None) -> str | None:
-    """Arm when possible. Returns why it is not armed yet, or None once armed."""
-    snap = mouse.snapshot()
-    if snap["armed"]:
-        return None
-    if faulted_at is not None and now - faulted_at < FAULT_RETRY_S:
-        return snap["reason"]
-    try:
-        mouse.arm()
-    except MouseControlError as error:
-        return str(error)
-    return None
+    app = FastAPI(title="GestureGame controller mouse", lifespan=lifespan)
+    app.state.controller = controller.state
+    app.state.mouse = mouse
 
+    @app.get("/", response_class=HTMLResponse)
+    async def page():
+        return (STATIC / "index.html").read_text(encoding="utf-8")
 
-def status_line(reader: SerialControllerReader | BleControllerReader, mouse: MouseController, waiting: str | None) -> str:
-    link = reader.state.snapshot()
-    snap = mouse.snapshot()
-    if link["link"] != "ACTIVE":
-        detail = link["last_error"] or link["port"] or "looking for the controller"
-        return f"Controller {link['link'].lower()}: {detail}"
-    if waiting is not None:
-        return f"Not armed: {waiting}"
-    pointer = "MOVING (thumb to stop)" if snap["moving"] else "paused (thumb to move)"
-    extra = " · scrolling" if snap["scrolling"] else ""
-    held = f" · holding {'+'.join(snap['held'])}" if snap["held"] else ""
-    return f"Armed · pointer {pointer}{extra}{held} · {link['frame_rate_hz'] or 0:.0f} Hz"
+    @app.get("/api/state")
+    async def api_state():
+        return {"controller": controller.state.snapshot(), "mouse": mouse.snapshot()}
+
+    @app.post("/api/mouse/arm", dependencies=[Depends(require_local)])
+    async def arm():
+        try:
+            mouse.arm()
+        except MouseControlError as error:
+            raise HTTPException(409, str(error)) from error
+        return mouse.snapshot()
+
+    @app.post("/api/mouse/disarm")
+    async def disarm():
+        mouse.disarm("Disarmed from the page")
+        return mouse.snapshot()
+
+    @app.post("/api/controller/recalibrate")
+    async def recalibrate():
+        if mouse.snapshot()["armed"]:
+            raise HTTPException(409, "Disarm before recalibrating the gyro")
+        if not controller.recalibrate():
+            raise HTTPException(409, "The controller is not connected")
+        return {"ok": True}
+
+    return app
 
 
 def run() -> None:
     parser = argparse.ArgumentParser(description="Use the GestureGame controller as a mouse.")
     parser.add_argument("--ble", action="store_true", help="Connect over Bluetooth LE instead of USB")
     parser.add_argument("--name", help="Bluetooth name, e.g. GestureGame-A626 (default: first found)")
-    parser.add_argument("--port", help="USB serial device (default: auto-detect)")
+    parser.add_argument("--serial", help="USB serial device (default: auto-detect)")
     args = parser.parse_args()
 
     settings = Settings()
@@ -89,33 +137,10 @@ def run() -> None:
         settings.controller_transport = "ble"
     if args.name:
         settings.controller_ble_name = args.name
-    if args.port:
-        settings.controller_port = args.port
-
-    reader, mouse = build(settings)
-    reader.start()
-    mouse.start()
-    print("GestureGame controller mouse. Press the thumb button to turn movement on/off. Ctrl+C quits.")
-    last = ""
-    faulted_at: float | None = None
-    try:
-        while True:
-            now = time.monotonic()
-            if mouse.snapshot()["state"] == "FAULT" and faulted_at is None:
-                faulted_at = now
-            waiting = try_arm(mouse, now, faulted_at)
-            if waiting is None:
-                faulted_at = None
-            line = status_line(reader, mouse, waiting)
-            if line != last:
-                print("\r" + line.ljust(100)[:100], end="", flush=True)
-                last = line
-            time.sleep(0.1)
-    except KeyboardInterrupt:
-        print()
-    finally:
-        mouse.stop()
-        reader.stop()
+    if args.serial:
+        settings.controller_port = args.serial
+    print(f"GestureGame controller mouse: open http://{settings.host}:{settings.port} to arm it.")
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port, access_log=False)
 
 
 if __name__ == "__main__":

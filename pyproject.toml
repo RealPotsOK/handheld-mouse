@@ -5,17 +5,20 @@ build-backend = "hatchling.build"
 [project]
 name = "gesture-game"
 version = "0.1.0"
-description = "Use the GestureGame handheld controller as a mouse (wrist rotation, no camera or website)"
+description = "Use the GestureGame handheld controller as a mouse (wrist rotation, armed from a local web page)"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
+  "fastapi>=0.115,<1",
   "pydantic-settings>=2.6,<3",
   "bleak>=0.22,<2",
   "pyserial>=3.5,<4",
+  "uvicorn[standard]>=0.32,<1",
 ]
 
 [project.optional-dependencies]
 dev = [
+  "httpx>=0.27,<1",
   "pytest>=8,<9",
   "ruff>=0.8,<1",
 ]

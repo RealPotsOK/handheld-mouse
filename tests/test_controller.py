@@ -1,12 +1,15 @@
 import pytest
+from fastapi.testclient import TestClient
 
-from gesture_game.app import try_arm
+from gesture_game.app import create_app
+from gesture_game.config import Settings
 from gesture_game.controller import (
     FRAME_SIZE,
     ControllerFrame,
     ControllerFrameError,
     ControllerState,
     FrameParser,
+    SerialControllerReader,
     crc8,
     decode_payload,
     encode_frame,
@@ -104,23 +107,44 @@ def test_state_counts_gaps_ignores_duplicates_and_handles_wraparound():
     assert snapshot["gyro_dps"][0] == pytest.approx(20.0)  # 200 mdeg across 10 ms
 
 
-def test_runner_arms_by_itself_once_the_controller_is_ready():
-    from gesture_game.mouse_control import MouseController
+class FakeSink:
+    name = "fake"
+    available = True
+    unavailable_reason = None
 
-    class Sink:
-        name = "fake"
-        available = True
-        unavailable_reason = None
 
-    clock = Clock()
-    state = ControllerState(enabled=True, activation_frames=1, clock=clock)
-    mouse = MouseController(Sink(), state, clock=clock)
-    assert "Connect" in try_arm(mouse, 0.0, None)
-    state.receive(frame(1, imu_ready=False))
-    assert "calibrated" in try_arm(mouse, 0.0, None)
-    state.receive(frame(2, device_us=10_000))
-    assert try_arm(mouse, 0.0, None) is None
-    assert mouse.snapshot()["armed"] and not mouse.snapshot()["moving"]
+def test_page_and_state_are_served_and_arming_reports_why_it_cannot():
+    reader = SerialControllerReader(ControllerState(enabled=False), discover=list)
+    app = create_app(Settings(), controller_reader=reader, mouse_sink=FakeSink())
+    local = {"base_url": "http://127.0.0.1", "client": ("127.0.0.1", 50000)}
+    with TestClient(app, **local) as client:
+        assert "Arm" in client.get("/").text
+        state = client.get("/api/state").json()
+        assert state["controller"]["link"] == "DISABLED" and state["mouse"]["armed"] is False
+        response = client.post("/api/mouse/arm")
+        assert response.status_code == 409 and "Connect" in response.json()["detail"]
+        assert client.post("/api/mouse/disarm").json()["state"] == "DISARMED"
+        assert client.post("/api/controller/recalibrate").status_code == 409
+
+
+def test_only_a_local_page_can_arm():
+    reader = SerialControllerReader(ControllerState(enabled=False), discover=list)
+    app = create_app(Settings(), controller_reader=reader, mouse_sink=FakeSink())
+    with TestClient(app, base_url="http://example.com") as client:
+        assert client.post("/api/mouse/arm").status_code == 403
+
+
+def test_arm_succeeds_once_the_controller_is_live():
+    reader = SerialControllerReader(
+        ControllerState(enabled=False, activation_frames=1, clock=Clock()), discover=list
+    )
+    app = create_app(Settings(), controller_reader=reader, mouse_sink=FakeSink())
+    local = {"base_url": "http://127.0.0.1", "client": ("127.0.0.1", 50000)}
+    with TestClient(app, **local) as client:
+        reader.state.receive(frame(1))
+        reader.state.receive(frame(2, device_us=10_000))
+        snapshot = client.post("/api/mouse/arm").json()
+        assert snapshot["armed"] is True and snapshot["moving"] is False
 
 
 def test_ble_notification_splits_payloads_and_matches_devices():

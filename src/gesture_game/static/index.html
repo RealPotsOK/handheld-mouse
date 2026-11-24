@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GestureGame controller</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4; --card: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --on: #1f8a4c; --on-bg: #e3f4ea; --off: #8a8a84; --warn: #b4540a; --warn-bg: #fdf0e3;
+    --bad: #b3261e; --bad-bg: #fbe9e7; --accent: #1d1d1b; --accent-text: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --card: #1f1f1d; --text: #ecebe6; --muted: #9a9a94; --line: #33332f;
+      --on: #5fd08f; --on-bg: #1b3326; --off: #77776f; --warn: #f0a460; --warn-bg: #3a2a1a;
+      --bad: #ff8a80; --bad-bg: #3b1d1b; --accent: #ecebe6; --accent-text: #161615;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+             color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .big { font-size: 26px; font-weight: 650; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px;
+           font-weight: 600; background: var(--line); color: var(--muted); }
+  .badge.on { background: var(--on-bg); color: var(--on); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .badge.bad { background: var(--bad-bg); color: var(--bad); }
+  .muted { color: var(--muted); }
+  .msg { margin-top: 10px; }
+  .msg.err { color: var(--bad); }
+  button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 18px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .pill { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); font-size: 13px;
+          color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pill.down { background: var(--on-bg); color: var(--on); border-color: transparent; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 0; }
+  dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #gyro { white-space: pre; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  td:first-child { width: 42%; font-weight: 600; padding-right: 12px; }
+  tr:first-child td { border-top: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GestureGame controller</h1>
+  <p class="sub">Arm the controller to let it drive the pointer. Then press the thumb button to turn movement on or off.</p>
+
+  <section class="card">
+    <h2>Mouse</h2>
+    <div class="row">
+      <span class="big" id="mouse-state">…</span>
+      <span class="badge" id="moving">Movement off</span>
+    </div>
+    <div class="msg muted" id="reason"></div>
+    <div class="msg err" id="error" hidden></div>
+    <div class="actions">
+      <button class="primary" id="arm">Arm</button>
+      <button id="disarm">Disarm</button>
+      <button id="recalibrate">Recalibrate gyro</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Controller</h2>
+    <div class="row">
+      <span class="badge" id="link">…</span>
+      <span class="muted" id="port"></span>
+    </div>
+    <div class="pills" id="buttons"></div>
+    <dl>
+      <dt>Gyro</dt><dd id="imu">–</dd>
+      <dt>Frame rate</dt><dd id="rate">–</dd>
+      <dt>Rotation rate</dt><dd id="gyro">–</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Controls once armed</h2>
+    <table>
+      <tr><td>Thumb (MOVE)</td><td>Press to turn pointer movement on, press again to turn it off.</td></tr>
+      <tr><td>Roll / pitch / twist wrist</td><td>Moves the pointer while movement is on. Moving the whole handle does nothing.</td></tr>
+      <tr><td>Index (LEFT)</td><td>Left click. Hold to drag. Press twice quickly to double-click.</td></tr>
+      <tr><td>Middle (RIGHT)</td><td>Right click. Hold to right-drag.</td></tr>
+      <tr><td>Ring (SCROLL)</td><td>Quick tap: middle-click. Hold and tilt: scroll (or step through an open context menu).</td></tr>
+      <tr><td>Top (GAZE)</td><td>Tap: Escape. Hold 0.7–2.5 s and release: Back.</td></tr>
+    </table>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const BUTTONS = { GAZE: "Top", MOVE: "Thumb", LEFT: "Index", RIGHT: "Middle", SCROLL: "Ring" };
+  let actionError = null;
+
+  function setBadge(el, text, kind) {
+    el.textContent = text;
+    el.className = "badge" + (kind ? " " + kind : "");
+  }
+
+  function render({ controller: c, mouse: m }) {
+    const armed = m.armed;
+    $("mouse-state").textContent =
+      armed ? "Armed" : m.state === "FAULT" ? "Fault" : "Disarmed";
+    setBadge($("moving"), m.moving ? "Movement on" : "Movement off", m.moving ? "on" : "");
+    $("moving").hidden = !armed;
+    $("reason").textContent = !m.available ? m.unavailable_reason || "Mouse output unavailable" : m.reason;
+    const error = actionError || m.last_error;
+    $("error").hidden = !error;
+    $("error").textContent = error || "";
+
+    const live = c.link === "ACTIVE";
+    setBadge($("link"), live ? "Connected" : c.link.charAt(0) + c.link.slice(1).toLowerCase(),
+             live ? "on" : c.link === "FAULT" ? "bad" : "warn");
+    $("port").textContent = live ? c.port || "" : c.last_error || c.port || "";
+    $("buttons").replaceChildren(...Object.entries(BUTTONS).map(([bit, label]) => {
+      const pill = document.createElement("span");
+      pill.className = "pill" + (c.button_states[bit] ? " down" : "");
+      pill.textContent = label;
+      return pill;
+    }));
+    $("imu").textContent = !live ? "–" : c.imu_ready ? "Calibrated" : "Calibrating – hold still";
+    $("rate").textContent = c.frame_rate_hz ? `${Math.round(c.frame_rate_hz)} Hz` : "–";
+    $("gyro").textContent = c.gyro_dps ? c.gyro_dps.map((v) => v.toFixed(0).padStart(4)).join("  ") + " °/s" : "–";
+
+    $("arm").disabled = armed || !live || !m.available;
+    $("disarm").disabled = !armed;
+    $("recalibrate").disabled = armed || !live;
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch("/api/state", { cache: "no-store" });
+      render(await response.json());
+    } catch {
+      $("mouse-state").textContent = "Not running";
+      setBadge($("link"), "No connection to GestureGame", "bad");
+    }
+  }
+
+  async function post(path) {
+    actionError = null;
+    try {
+      const response = await fetch(path, { method: "POST" });
+      if (!response.ok) {
+        actionError = (await response.json()).detail || response.statusText;
+        setTimeout(() => { actionError = null; }, 6000);
+      }
+    } catch (error) {
+      actionError = String(error);
+    }
+    refresh();
+  }
+
+  $("arm").onclick = () => post("/api/mouse/arm");
+  $("disarm").onclick = () => post("/api/mouse/disarm");
+  $("recalibrate").onclick = () => post("/api/controller/recalibrate");
+  refresh();
+  setInterval(refresh, 200);
+</script>
+</body>
+</html>

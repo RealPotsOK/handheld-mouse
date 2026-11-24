@@ -1,10 +1,10 @@
 # GestureGame controller mouse
 
 Use the handheld GestureGame controller (XIAO ESP32S3 + MPU-6050, five buttons) as a mouse on
-macOS. Rolling and pitching your wrist moves the pointer. It runs in a terminal; there is no
-camera, gaze tracking or website.
+macOS. Rolling and pitching your wrist moves the pointer. A small local web page arms it; there is
+no camera or gaze tracking.
 
-The camera tracking, gaze calibration, Control Center website and Forward Run Lab live on the
+The camera tracking, gaze calibration, full Control Center and Forward Run Lab live on the
 `main` branch. This branch (`controller-only`) keeps just the controller mouse.
 
 ## Run it
@@ -17,9 +17,11 @@ uv run gesture-game          # USB
 uv run gesture-game --ble    # Bluetooth LE (run from Terminal.app and allow Bluetooth)
 ```
 
-Keep the controller still for a second after power-up while it calibrates the gyro. GestureGame
-arms by itself once the controller is calibrated and no button is held, and shows its status on
-one line. Ctrl+C quits.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep the controller still for a second after
+power-up while it calibrates the gyro, release all buttons, and select **Arm**. The page shows the
+controller link, which buttons are down, and whether pointer movement is on. **Disarm** stops it,
+and **Recalibrate gyro** (while disarmed) re-zeroes the gyro. Only a page opened on this Mac
+through localhost can arm the mouse.
 
 Pointer movement starts **off**: nothing moves until you press the thumb button.
 
@@ -35,8 +37,8 @@ Pointer movement starts **off**: nothing moves until you press the thumb button.
 | Top tap | Escape |
 | Top held 0.7–2.5 s, then released | Back (mouse back button; Cmd+[ in Safari and Finder) |
 
-If the controller's signal is lost for 250 ms, held buttons are released and movement turns off.
-It re-arms by itself when the controller comes back, with movement off again.
+If the controller's signal is lost for 250 ms, held buttons are released and the mouse disarms.
+Arm it again from the page when the controller is back.
 
 ## Settings
 
@@ -44,9 +46,10 @@ Set these as environment variables (see `.env.example`):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `GESTURE_HOST` / `GESTURE_PORT` | `127.0.0.1` / `8000` | Address of the arming page |
 | `GESTURE_CONTROLLER_TRANSPORT` | `usb` | `usb` or `ble` (same as `--ble`) |
 | `GESTURE_CONTROLLER_BLE_NAME` | first found | Pick one controller, e.g. `GestureGame-A626` (same as `--name`) |
-| `GESTURE_CONTROLLER_PORT` | auto-detect | USB serial device (same as `--port`) |
+| `GESTURE_CONTROLLER_PORT` | auto-detect | USB serial device (same as `--serial`) |
 | `GESTURE_MOUSE_AXIS_X` / `_Y` | `+x` / `+y` | Sensor axis for horizontal / vertical motion. Flip the sign if a direction is reversed. |
 | `GESTURE_MOUSE_AXIS_YAW` | `-z` | Twist axis added to horizontal motion, or `off` |
 | `GESTURE_MOUSE_GAIN` | `1.0` | Pointer speed multiplier |

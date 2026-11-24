@@ -6,6 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GESTURE_", extra="ignore")
 
+    host: str = "127.0.0.1"
+    port: int = 8000
     controller_port: str | None = None
     controller_transport: Literal["usb", "ble"] = "usb"
     controller_ble_name: str | None = None  # e.g. GestureGame-A626; default: the first one found.

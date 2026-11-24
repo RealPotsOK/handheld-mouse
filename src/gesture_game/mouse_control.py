@@ -12,7 +12,8 @@
                           the tilt angle, or step through an open context menu; the pointer
                           stays still while the ring is held.
 
-Movement is always off right after arming, so the pointer never moves until you press MOVE.
+Arm it from the local web page (app.py). Movement is always off right after arming, so the pointer
+never moves until you press MOVE.
 """
 
 from __future__ import annotations
@@ -124,7 +125,7 @@ class MouseController:
         self._swallow_left = False                    # Index press became Enter: skip release.
         self._lock = threading.RLock()
         self._state = "DISARMED"
-        self._reason = "Waiting for the controller"
+        self._reason = "Select Arm to control the pointer"
         self._error: str | None = None
         self._moving = False                          # MOVE toggle: wrist moves the pointer.
         self._held: dict[MouseButton, bool] = {"left": False, "right": False}
