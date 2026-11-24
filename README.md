@@ -36,7 +36,7 @@ The table below is the default. The **Settings** section of the page changes it;
 | Index finger, LEFT | Left button. Hold and move the wrist to drag. Press twice quickly to double-click. |
 | Middle finger, RIGHT | Right button. Hold to right-drag. |
 | Quick, still ring tap, SCROLL | Middle-click |
-| Ring held + tilt | Scroll one step (a set amount) once the tilt from where you pressed reaches about 8°. Level back and tilt again for the next step; keep holding the tilt to repeat it. The pointer stays still while the ring is held. In an open context menu each tilt steps the highlight, and index then activates it. |
+| Ring held + tilt | Scroll one step (a set amount) once the tilt from where you pressed reaches the scroll tilt (3° by default). Level back and tilt again for the next step; keep holding the tilt to repeat it. The pointer stays still while the ring is held. In an open context menu each tilt steps the highlight, and index then activates it. |
 | Top tap | Escape |
 | Top held 0.7–2.5 s, then released | Back (mouse back button; Cmd+[ in Safari and Finder) |
 
@@ -57,6 +57,8 @@ The **Settings** section of the page has:
   degree when slow up to 22 when fast at 100%, the default; a constant 12 at 0%, all times the
   pointer speed).
 - **Scroll amount**: pixels per scroll step (default 120).
+- **Scroll tilt**: how far to tilt the ring from where you pressed it before a step scrolls
+  (default 3°, 1–20°). The next step needs it back within 60% of that angle.
 - **Buttons**: an action for each of the five buttons: toggle pointer movement, left click, right
   click, scroll (hold and tilt, tap for middle click), Escape / Back, middle click, Escape, Back,
   or nothing.

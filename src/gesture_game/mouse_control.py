@@ -87,8 +87,8 @@ class MouseSettings:
     gain_flat: float = 12.0       # Points per degree at every speed when acceleration is 0.
     acceleration: float = 1.0     # 1: slow → gain_slow, fast → gain_fast. 0: always gain_flat.
     scroll_step_px: float = 120.0  # Ring held: each tilt scrolls this many pixels ...
-    scroll_step_deg: float = 8.0  # ... once the tilt from the press angle reaches this ...
-    scroll_rearm_deg: float = 5.0  # ... and the next step needs it back within this.
+    scroll_step_deg: float = 3.0  # ... once the tilt from the press angle reaches this ...
+    scroll_rearm: float = 0.6     # ... and the next step needs it back within this share of it.
     scroll_repeat_delay_s: float = 0.45  # Holding the tilt repeats the step after this ...
     scroll_repeat_s: float = 0.15  # ... every this long.
     scroll_glide_s: float = 0.08  # A step is sent over this long so it looks smooth.
@@ -483,7 +483,8 @@ class MouseController:
             return
         direction = self._tilt_step(
             self._scroll_step, horizontal, vertical, now, settings.scroll_step_deg,
-            settings.scroll_rearm_deg, settings.scroll_repeat_delay_s, settings.scroll_repeat_s,
+            settings.scroll_step_deg * settings.scroll_rearm, settings.scroll_repeat_delay_s,
+            settings.scroll_repeat_s,
         )
         if direction is None:
             return

@@ -222,14 +222,14 @@ def scroll_total(rig, index=1):
 
 def test_each_tilt_scrolls_one_step_of_a_set_amount():
     rig = Rig().armed()
-    rig.run(40, buttons=SCROLL, rate=(0, -50, 0))  # Tilt nose up 10 degrees: one step up ...
-    rig.run(40, buttons=SCROLL)  # ... held still (not long enough to repeat): still one step.
+    rig.run(20, buttons=SCROLL, rate=(0, -50, 0))  # Tilt nose up 5 degrees: one step up ...
+    rig.run(20, buttons=SCROLL)  # ... held still (not long enough to repeat): still one step.
     scrolls = kinds(rig, "scroll")
     assert scroll_total(rig) == 120 and all(event[2] == 0 for event in scrolls)
     assert len(scrolls) > 1  # Sent in slices so it looks smooth.
-    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # Level back ...
+    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # Level back ...
     assert scroll_total(rig) == 120
-    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # ... and tilt nose down: one step down.
+    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # ... and tilt nose down: one step down.
     rig.run(20, buttons=SCROLL)
     assert scroll_total(rig) == 0
     rig.run(4)
@@ -244,12 +244,23 @@ def test_holding_the_tilt_repeats_the_step_and_the_dominant_axis_wins():
     assert 4 <= -scroll_total(rig) / 120 <= 6.5
 
 
-def test_a_small_tilt_does_not_scroll():
+def test_the_scroll_tilt_sets_how_far_to_tilt_for_a_step():
     rig = Rig().armed()
-    rig.run(20, buttons=SCROLL, rate=(0, 25, 0))  # 2.5 degrees.
+    rig.run(20, buttons=SCROLL, rate=(0, 25, 0))  # 2.5 degrees: under the default 3.
     rig.run(200, buttons=SCROLL)
     rig.run(4)
     assert not kinds(rig, "scroll") and not kinds(rig, "down")
+    rig.run(20, buttons=SCROLL, rate=(0, 35, 0))  # 3.5 degrees: one step down.
+    rig.run(40, buttons=SCROLL)
+    assert scroll_total(rig) == -120
+
+    stiff = Rig(MouseSettings(scroll_step_deg=10.0)).armed()
+    stiff.run(40, buttons=SCROLL, rate=(0, 35, 0))  # 7 degrees: not enough at 10.
+    stiff.run(40, buttons=SCROLL)
+    assert not kinds(stiff, "scroll")
+    stiff.run(20, buttons=SCROLL, rate=(0, 50, 0))  # 12 degrees.
+    stiff.run(40, buttons=SCROLL)
+    assert scroll_total(stiff) == -120
 
 
 def test_no_dead_zone_the_slowest_wrist_motion_moves_the_pointer():

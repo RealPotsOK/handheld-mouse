@@ -59,13 +59,13 @@ def test_page_saves_settings_and_they_load_at_the_next_start(tmp_path):
         reply = client.get("/api/settings").json()
         assert reply["settings"] == reply["defaults"]
         assert set(reply["labels"]["roles"]) >= {"toggle_move", "none"}
-        new = {**reply["settings"], "axis_y": "-y", "scroll_amount": 300, "acceleration": 0.25, "auto_arm": True,
+        new = {**reply["settings"], "axis_y": "-y", "scroll_amount": 300, "acceleration": 0.25, "scroll_tilt": 5.5, "auto_arm": True,
                "buttons": {**reply["settings"]["buttons"], "GAZE": "toggle_move", "MOVE": "none"}}
         assert client.put("/api/settings", json=new).status_code == 200
         mouse = client.get("/api/state").json()["mouse"]
         assert mouse["auto_arm"] is True and mouse["buttons"]["GAZE"] == "toggle_move"
         assert mouse["settings"]["axis_y"] == "-y" and mouse["settings"]["scroll_step_px"] == 300
-        assert mouse["settings"]["acceleration"] == 0.25
+        assert mouse["settings"]["acceleration"] == 0.25 and mouse["settings"]["scroll_step_deg"] == 5.5
         assert client.put("/api/settings", json={**new, "axis_x": "sideways"}).status_code == 422
 
     saved = json.loads((tmp_path / "controller-settings.json").read_text())

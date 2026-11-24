@@ -142,7 +142,10 @@
       <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed.</span></div>
     <div class="field"><label for="scroll_amount">Scroll amount</label>
       <div class="slider"><input type="range" id="scroll_amount" min="10" max="1000" step="10"><output id="scroll_amount_out"></output></div>
-      <span class="hint muted small">Pixels per scroll step. Hold the ring and tilt about 8° for one step; level back to tilt again, or keep holding the tilt to repeat.</span></div>
+      <span class="hint muted small">Pixels per scroll step. Hold the ring and tilt for one step; level back to tilt again, or keep holding the tilt to repeat.</span></div>
+    <div class="field"><label for="scroll_tilt">Scroll tilt</label>
+      <div class="slider"><input type="range" id="scroll_tilt" min="1" max="20" step="0.5"><output id="scroll_tilt_out"></output></div>
+      <span class="hint muted small">How far to tilt (from where you pressed the ring) before a step scrolls. Lower is more sensitive.</span></div>
 
     <h3>Buttons</h3>
     <div id="button-fields"></div>
@@ -163,10 +166,11 @@
 <script>
   const $ = (id) => document.getElementById(id);
   const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
-  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_amount"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_amount", "scroll_tilt"];
   const FORMAT = {
     acceleration: (v) => Math.round(v * 100) + "%",
     scroll_amount: (v) => v + " px",
+    scroll_tilt: (v) => v.toFixed(1) + "°",
   };
   let actionError = null;
   let info = null;        // GET /api/settings: settings, defaults, labels.
