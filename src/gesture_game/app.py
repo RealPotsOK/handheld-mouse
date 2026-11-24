@@ -1,8 +1,8 @@
 """GestureGame controller mouse with a small local web page to arm it. No camera.
 
-Run ``uv run gesture-game`` and open http://127.0.0.1:8000. The page shows the controller and
-has Arm / Disarm / Recalibrate gyro. Once armed, press the thumb (MOVE) button to turn pointer
-movement on or off.
+Run ``uv run gesture-game`` and open http://127.0.0.1:8000. The page shows the controller, has
+Arm / Disarm / Recalibrate gyro, and lets you change the axes, speeds, button actions and auto-arm.
+Those settings are saved to data/controller-settings.json and loaded at the next start.
 """
 
 from __future__ import annotations
@@ -11,17 +11,27 @@ import argparse
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from pydantic import ValidationError
 
 from .accessibility import create_desktop_probe
 from .config import Settings
 from .controller import BleControllerReader, ControllerState, SerialControllerReader
 from .keys import KeyboardControlError, create_key_sink
-from .mouse_control import MouseControlError, MouseController, MouseSettings
+from .mouse_control import MouseControlError, MouseController
 from .mouse_output import MouseSink, create_mouse_sink
+from .user_settings import (
+    AXIS_LABELS,
+    BUTTON_LABELS,
+    ROLE_LABELS,
+    ControllerSettings,
+)
+from .user_settings import load as load_settings
+from .user_settings import save as save_settings
 
 STATIC = Path(__file__).with_name("static")
 
@@ -42,6 +52,24 @@ def local_request(request: Request) -> bool:
 async def require_local(request: Request) -> None:
     if not local_request(request):
         raise HTTPException(403, "Open the page on this Mac through http://127.0.0.1 to arm the mouse")
+
+
+def env_defaults(config: Settings) -> ControllerSettings:
+    """Starting settings from the GESTURE_MOUSE_* environment variables (before anything is saved)."""
+
+    def signed(axis: str) -> str:
+        axis = axis.strip().lower()
+        return axis if axis[:1] in "+-" or axis == "off" else f"+{axis}"
+
+    try:
+        return ControllerSettings(
+            axis_x=signed(config.mouse_axis_x),
+            axis_y=signed(config.mouse_axis_y),
+            axis_yaw=signed(config.mouse_axis_yaw),
+            pointer_speed=config.mouse_gain,
+        )
+    except ValidationError:
+        return ControllerSettings()
 
 
 def create_app(
@@ -65,18 +93,19 @@ def create_app(
             keys = create_key_sink(True)
         except KeyboardControlError:
             keys = None  # Not macOS: Escape / Enter / arrow taps are skipped.
+    settings_path = config.data_dir / "controller-settings.json"
+    defaults = env_defaults(config)
+    current: dict[str, Any] = {}
+    current["settings"], current["load_error"] = load_settings(settings_path, defaults)
+    saved = current["settings"]
     mouse = MouseController(
         mouse_sink if mouse_sink is not None else create_mouse_sink(True),
         controller.state,
-        settings=MouseSettings(
-            axis_x=config.mouse_axis_x,
-            axis_y=config.mouse_axis_y,
-            axis_yaw=config.mouse_axis_yaw,
-            gain_slow=MouseSettings.gain_slow * config.mouse_gain,
-            gain_fast=MouseSettings.gain_fast * config.mouse_gain,
-        ),
+        settings=saved.mouse_settings(),
         keys=keys,
         desktop=desktop if desktop is not None else create_desktop_probe(True),
+        buttons=saved.buttons,
+        auto_arm=saved.auto_arm,
     )
 
     @asynccontextmanager
@@ -113,6 +142,29 @@ def create_app(
     async def disarm():
         mouse.disarm("Disarmed from the page")
         return mouse.snapshot()
+
+    def settings_reply() -> dict[str, Any]:
+        return {
+            "settings": current["settings"].model_dump(),
+            "defaults": defaults.model_dump(),
+            "file": str(settings_path),
+            "load_error": current["load_error"],
+            "labels": {"buttons": BUTTON_LABELS, "roles": ROLE_LABELS, "axes": AXIS_LABELS},
+        }
+
+    @app.get("/api/settings")
+    async def get_settings():
+        return settings_reply()
+
+    @app.put("/api/settings", dependencies=[Depends(require_local)])
+    async def put_settings(new: ControllerSettings):
+        try:
+            save_settings(settings_path, new)
+        except OSError as error:
+            raise HTTPException(500, f"Could not save {settings_path}: {error}") from error
+        mouse.configure(new.mouse_settings(), new.buttons, new.auto_arm)
+        current["settings"], current["load_error"] = new, None
+        return settings_reply()
 
     @app.post("/api/controller/recalibrate")
     async def recalibrate():

@@ -21,9 +21,12 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Keep the controller still f
 power-up while it calibrates the gyro, release all buttons, and select **Arm**. The page shows the
 controller link, which buttons are down, and whether pointer movement is on. **Disarm** stops it,
 and **Recalibrate gyro** (while disarmed) re-zeroes the gyro. Only a page opened on this Mac
-through localhost can arm the mouse.
+through localhost can arm the mouse or change settings.
 
 Pointer movement starts **off**: nothing moves until you press the thumb button.
+
+The table below is the default. The **Settings** section of the page changes it; see
+[Settings](#settings).
 
 | Input | Action |
 | --- | --- |
@@ -38,21 +41,39 @@ Pointer movement starts **off**: nothing moves until you press the thumb button.
 | Top held 0.7–2.5 s, then released | Back (mouse back button; Cmd+[ in Safari and Finder) |
 
 If the controller's signal is lost for 250 ms, held buttons are released and the mouse disarms.
-Arm it again from the page when the controller is back.
+Arm it again from the page when the controller is back, or turn on auto-arm.
 
 ## Settings
 
-Set these as environment variables (see `.env.example`):
+The **Settings** section of the page has:
+
+- **Pointer axes**: which rotation moves the pointer left / right and up / down, plus an optional
+  extra rotation for left / right (twist by default). Live X / Y / Z bars show which axis your
+  movement uses; pick a reversed option if the pointer goes the wrong way.
+- **Pointer speed** and **scroll speed** (0.1× to 5×).
+- **Buttons**: an action for each of the five buttons: toggle pointer movement, left click, right
+  click, scroll (hold and tilt, tap for middle click), Escape / Back, middle click, Escape, Back,
+  or nothing.
+- **Arm automatically when the controller connects**: arms once each time the controller is
+  plugged in or turned on (and at startup if it is already connected), after the gyro calibrates
+  and with no button held. Movement still starts off. If you select **Disarm**, it stays disarmed
+  until the controller reconnects.
+
+**Save** applies the changes at once, even while armed, and writes them to
+`data/controller-settings.json` (in the folder you start GestureGame from). They load again the
+next time you start it. **Reset to defaults** fills in the defaults; select **Save** to keep them.
+
+These environment variables set the defaults and the server address (see `.env.example`):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `GESTURE_HOST` / `GESTURE_PORT` | `127.0.0.1` / `8000` | Address of the arming page |
+| `GESTURE_HOST` / `GESTURE_PORT` | `127.0.0.1` / `8000` | Address of the page |
+| `GESTURE_DATA_DIR` | `data` | Folder for `controller-settings.json` |
 | `GESTURE_CONTROLLER_TRANSPORT` | `usb` | `usb` or `ble` (same as `--ble`) |
 | `GESTURE_CONTROLLER_BLE_NAME` | first found | Pick one controller, e.g. `GestureGame-A626` (same as `--name`) |
 | `GESTURE_CONTROLLER_PORT` | auto-detect | USB serial device (same as `--serial`) |
-| `GESTURE_MOUSE_AXIS_X` / `_Y` | `+x` / `+y` | Sensor axis for horizontal / vertical motion. Flip the sign if a direction is reversed. |
-| `GESTURE_MOUSE_AXIS_YAW` | `-z` | Twist axis added to horizontal motion, or `off` |
-| `GESTURE_MOUSE_GAIN` | `1.0` | Pointer speed multiplier |
+| `GESTURE_MOUSE_AXIS_X` / `_Y` / `_YAW` | `+x` / `+y` / `-z` | Default axes, before anything is saved from the page |
+| `GESTURE_MOUSE_GAIN` | `1.0` | Default pointer speed, before anything is saved from the page |
 
 ## Controller hardware
 

@@ -8,14 +8,14 @@
   :root {
     color-scheme: light dark;
     --bg: #f6f6f4; --card: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
-    --on: #1f8a4c; --on-bg: #e3f4ea; --off: #8a8a84; --warn: #b4540a; --warn-bg: #fdf0e3;
-    --bad: #b3261e; --bad-bg: #fbe9e7; --accent: #1d1d1b; --accent-text: #fff;
+    --on: #1f8a4c; --on-bg: #e3f4ea; --warn: #b4540a; --warn-bg: #fdf0e3;
+    --bad: #b3261e; --bad-bg: #fbe9e7; --accent: #1d1d1b; --accent-text: #fff; --bar: #c9c8c2;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #161615; --card: #1f1f1d; --text: #ecebe6; --muted: #9a9a94; --line: #33332f;
-      --on: #5fd08f; --on-bg: #1b3326; --off: #77776f; --warn: #f0a460; --warn-bg: #3a2a1a;
-      --bad: #ff8a80; --bad-bg: #3b1d1b; --accent: #ecebe6; --accent-text: #161615;
+      --on: #5fd08f; --on-bg: #1b3326; --warn: #f0a460; --warn-bg: #3a2a1a;
+      --bad: #ff8a80; --bad-bg: #3b1d1b; --accent: #ecebe6; --accent-text: #161615; --bar: #4a4a45;
     }
   }
   * { box-sizing: border-box; }
@@ -23,6 +23,8 @@
          font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
   main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
   h1 { font-size: 22px; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 22px 0 10px; }
+  h3:first-of-type { margin-top: 4px; }
   .sub { color: var(--muted); margin: 0 0 24px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
           padding: 18px 20px; margin-bottom: 16px; }
@@ -36,36 +38,56 @@
   .badge.warn { background: var(--warn-bg); color: var(--warn); }
   .badge.bad { background: var(--bad-bg); color: var(--bad); }
   .muted { color: var(--muted); }
+  .small { font-size: 13px; }
   .msg { margin-top: 10px; }
-  .msg.err { color: var(--bad); }
+  .msg.err, .err { color: var(--bad); }
+  .warn-text { color: var(--warn); }
   button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 18px; cursor: pointer;
            border: 1px solid var(--line); background: var(--card); color: var(--text); }
   button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   button:disabled { opacity: .4; cursor: default; }
-  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; align-items: center; }
   .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .pill { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); font-size: 13px;
-          color: var(--muted); font-variant-numeric: tabular-nums; }
+          color: var(--muted); }
   .pill.down { background: var(--on-bg); color: var(--on); border-color: transparent; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 0; }
   dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; }
-  #gyro { white-space: pre; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
   td:first-child { width: 42%; font-weight: 600; padding-right: 12px; }
   tr:first-child td { border-top: 0; }
+  .field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center;
+           padding: 7px 0; }
+  .field label { font-weight: 600; }
+  .field .hint { grid-column: 2; margin-top: -6px; }
+  select, input[type=range] { font: inherit; width: 100%; max-width: 360px; }
+  select { padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); }
+  .slider { display: flex; align-items: center; gap: 12px; }
+  .slider output { min-width: 44px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .axes { display: grid; grid-template-columns: 24px 1fr 64px; gap: 6px 10px; align-items: center;
+          max-width: 420px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+  .axes .track { height: 8px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
+  .axes .fill { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--bar); }
+  .axes .hot .fill { background: var(--on); }
+  .axes .hot { font-weight: 700; color: var(--on); }
+  .check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
+  .check input { margin-top: 4px; width: 16px; height: 16px; }
+  @media (max-width: 560px) { .field { grid-template-columns: 1fr; } .field .hint { grid-column: 1; } }
 </style>
 </head>
 <body>
 <main>
   <h1>GestureGame controller</h1>
-  <p class="sub">Arm the controller to let it drive the pointer. Then press the thumb button to turn movement on or off.</p>
+  <p class="sub">Arm the controller to let it drive the pointer. Then use the button set to toggle movement (the thumb by default).</p>
 
   <section class="card">
     <h2>Mouse</h2>
     <div class="row">
       <span class="big" id="mouse-state">…</span>
       <span class="badge" id="moving">Movement off</span>
+      <span class="badge" id="auto-badge" hidden>Auto-arm on</span>
     </div>
     <div class="msg muted" id="reason"></div>
     <div class="msg err" id="error" hidden></div>
@@ -86,38 +108,76 @@
     <dl>
       <dt>Gyro</dt><dd id="imu">–</dd>
       <dt>Frame rate</dt><dd id="rate">–</dd>
-      <dt>Rotation rate</dt><dd id="gyro">–</dd>
     </dl>
   </section>
 
   <section class="card">
-    <h2>Controls once armed</h2>
-    <table>
-      <tr><td>Thumb (MOVE)</td><td>Press to turn pointer movement on, press again to turn it off.</td></tr>
-      <tr><td>Roll / pitch / twist wrist</td><td>Moves the pointer while movement is on. Moving the whole handle does nothing.</td></tr>
-      <tr><td>Index (LEFT)</td><td>Left click. Hold to drag. Press twice quickly to double-click.</td></tr>
-      <tr><td>Middle (RIGHT)</td><td>Right click. Hold to right-drag.</td></tr>
-      <tr><td>Ring (SCROLL)</td><td>Quick tap: middle-click. Hold and tilt: scroll (or step through an open context menu).</td></tr>
-      <tr><td>Top (GAZE)</td><td>Tap: Escape. Hold 0.7–2.5 s and release: Back.</td></tr>
-    </table>
+    <h2>Controls</h2>
+    <table id="controls"></table>
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+
+    <h3>Pointer axes</h3>
+    <p class="muted small" style="margin:0 0 6px">Rotate the controller the way you want to move the pointer and watch which axis lights up. Pick the reversed option if the pointer goes the wrong way.</p>
+    <div class="axes" id="axes"></div>
+    <div class="field"><label for="axis_x">Left / right</label><select id="axis_x"></select></div>
+    <div class="field"><label for="axis_y">Up / down</label><select id="axis_y"></select></div>
+    <div class="field"><label for="axis_yaw">Also left / right</label><select id="axis_yaw"></select>
+      <span class="hint muted small">An extra rotation added to left / right, or Off.</span></div>
+
+    <h3>Speed</h3>
+    <div class="field"><label for="pointer_speed">Pointer speed</label>
+      <div class="slider"><input type="range" id="pointer_speed" min="0.1" max="5" step="0.1"><output id="pointer_speed_out"></output></div></div>
+    <div class="field"><label for="scroll_speed">Scroll speed</label>
+      <div class="slider"><input type="range" id="scroll_speed" min="0.1" max="5" step="0.1"><output id="scroll_speed_out"></output></div></div>
+
+    <h3>Buttons</h3>
+    <div id="button-fields"></div>
+    <div class="small warn-text" id="no-move" hidden>No button is set to “Toggle pointer movement”, so the pointer can't move.</div>
+
+    <h3>Arming</h3>
+    <label class="check"><input type="checkbox" id="auto_arm">
+      <span>Arm automatically when the controller connects<br>
+      <span class="muted small">Arms once each time it's plugged in or turned on, after the gyro calibrates. If you select Disarm, it stays disarmed until the controller reconnects.</span></span></label>
+
+    <div class="actions">
+      <button class="primary" id="save" disabled>Save</button>
+      <button id="defaults">Reset to defaults</button>
+      <span class="small muted" id="save-status"></span>
+    </div>
   </section>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
-  const BUTTONS = { GAZE: "Top", MOVE: "Thumb", LEFT: "Index", RIGHT: "Middle", SCROLL: "Ring" };
+  const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
   let actionError = null;
+  let info = null;        // GET /api/settings: settings, defaults, labels.
+  let dirty = false;
 
   function setBadge(el, text, kind) {
     el.textContent = text;
     el.className = "badge" + (kind ? " " + kind : "");
   }
 
+  function options(select, entries) {
+    select.replaceChildren(...entries.map(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
+  }
+
+  // ---- Live state -------------------------------------------------------------------------
+
   function render({ controller: c, mouse: m }) {
     const armed = m.armed;
-    $("mouse-state").textContent =
-      armed ? "Armed" : m.state === "FAULT" ? "Fault" : "Disarmed";
+    $("mouse-state").textContent = armed ? "Armed" : m.state === "FAULT" ? "Fault" : "Disarmed";
     setBadge($("moving"), m.moving ? "Movement on" : "Movement off", m.moving ? "on" : "");
     $("moving").hidden = !armed;
+    $("auto-badge").hidden = !m.auto_arm;
     $("reason").textContent = !m.available ? m.unavailable_reason || "Mouse output unavailable" : m.reason;
     const error = actionError || m.last_error;
     $("error").hidden = !error;
@@ -127,19 +187,41 @@
     setBadge($("link"), live ? "Connected" : c.link.charAt(0) + c.link.slice(1).toLowerCase(),
              live ? "on" : c.link === "FAULT" ? "bad" : "warn");
     $("port").textContent = live ? c.port || "" : c.last_error || c.port || "";
-    $("buttons").replaceChildren(...Object.entries(BUTTONS).map(([bit, label]) => {
+    const labels = info ? info.labels.buttons : {};
+    $("buttons").replaceChildren(...BUTTON_ORDER.map((bit) => {
       const pill = document.createElement("span");
       pill.className = "pill" + (c.button_states[bit] ? " down" : "");
-      pill.textContent = label;
+      pill.textContent = labels[bit] || bit;
       return pill;
     }));
     $("imu").textContent = !live ? "–" : c.imu_ready ? "Calibrated" : "Calibrating – hold still";
     $("rate").textContent = c.frame_rate_hz ? `${Math.round(c.frame_rate_hz)} Hz` : "–";
-    $("gyro").textContent = c.gyro_dps ? c.gyro_dps.map((v) => v.toFixed(0).padStart(4)).join("  ") + " °/s" : "–";
+    renderAxes(c.gyro_dps);
 
     $("arm").disabled = armed || !live || !m.available;
     $("disarm").disabled = !armed;
     $("recalibrate").disabled = armed || !live;
+  }
+
+  function renderAxes(rates) {
+    const values = rates || [0, 0, 0];
+    const hottest = Math.max(...values.map(Math.abs)) > 20
+      ? values.map(Math.abs).indexOf(Math.max(...values.map(Math.abs))) : -1;
+    $("axes").replaceChildren(...["X", "Y", "Z"].flatMap((name, i) => {
+      const hot = i === hottest ? "hot" : "";
+      const label = Object.assign(document.createElement("span"), { textContent: name, className: hot });
+      const track = Object.assign(document.createElement("div"), { className: "track " + hot });
+      const fill = Object.assign(document.createElement("div"), { className: "fill" });
+      const share = Math.min(1, Math.abs(values[i]) / 300) * 50;
+      fill.style.left = (values[i] < 0 ? 50 - share : 50) + "%";
+      fill.style.width = share + "%";
+      track.append(fill);
+      const value = Object.assign(document.createElement("span"), {
+        textContent: rates ? `${values[i] >= 0 ? "+" : "−"}${Math.abs(values[i]).toFixed(0)}°/s` : "–",
+        className: hot,
+      });
+      return [label, track, value];
+    }));
   }
 
   async function refresh() {
@@ -166,10 +248,125 @@
     refresh();
   }
 
+  // ---- Settings ---------------------------------------------------------------------------
+
+  function buildForm() {
+    const { axes, buttons, roles } = info.labels;
+    const signed = Object.entries(axes).filter(([value]) => value !== "off");
+    options($("axis_x"), signed);
+    options($("axis_y"), signed);
+    options($("axis_yaw"), Object.entries(axes));
+    $("button-fields").replaceChildren(...BUTTON_ORDER.map((bit) => {
+      const field = Object.assign(document.createElement("div"), { className: "field" });
+      const label = Object.assign(document.createElement("label"), { textContent: buttons[bit] });
+      const select = Object.assign(document.createElement("select"), { id: "button_" + bit });
+      label.htmlFor = select.id;
+      options(select, Object.entries(roles));
+      field.append(label, select);
+      return field;
+    }));
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #pointer_speed, #scroll_speed, #auto_arm, #button-fields select")
+      .forEach((el) => el.addEventListener("input", changed));
+  }
+
+  function fillForm(s) {
+    for (const key of ["axis_x", "axis_y", "axis_yaw"]) $(key).value = s[key];
+    $("pointer_speed").value = s.pointer_speed;
+    $("scroll_speed").value = s.scroll_speed;
+    for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
+    $("auto_arm").checked = s.auto_arm;
+    updateOutputs();
+  }
+
+  function readForm() {
+    return {
+      axis_x: $("axis_x").value,
+      axis_y: $("axis_y").value,
+      axis_yaw: $("axis_yaw").value,
+      pointer_speed: Number($("pointer_speed").value),
+      scroll_speed: Number($("scroll_speed").value),
+      buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
+      auto_arm: $("auto_arm").checked,
+    };
+  }
+
+  function updateOutputs() {
+    $("pointer_speed_out").textContent = Number($("pointer_speed").value).toFixed(1) + "×";
+    $("scroll_speed_out").textContent = Number($("scroll_speed").value).toFixed(1) + "×";
+    $("no-move").hidden = BUTTON_ORDER.some((bit) => $("button_" + bit).value === "toggle_move");
+  }
+
+  function changed() {
+    updateOutputs();
+    dirty = JSON.stringify(readForm()) !== JSON.stringify(info.settings);
+    $("save").disabled = !dirty;
+    $("save-status").textContent = dirty ? "Unsaved changes" : "";
+    $("save-status").className = "small muted";
+  }
+
+  function renderControls(s) {
+    const { buttons, roles } = info.labels;
+    const rows = [["Rotate the wrist", "Moves the pointer while movement is on. Moving the whole handle does nothing."],
+                  ...BUTTON_ORDER.map((bit) => [buttons[bit], roles[s.buttons[bit]]])];
+    $("controls").replaceChildren(...rows.map(([name, action]) => {
+      const tr = document.createElement("tr");
+      tr.append(Object.assign(document.createElement("td"), { textContent: name }),
+                Object.assign(document.createElement("td"), { textContent: action }));
+      return tr;
+    }));
+  }
+
+  function showSettings(reply) {
+    info = reply;
+    fillForm(reply.settings);
+    renderControls(reply.settings);
+    dirty = false;
+    $("save").disabled = true;
+    if (reply.load_error) {
+      $("save-status").textContent = reply.load_error;
+      $("save-status").className = "small err";
+    }
+  }
+
+  async function loadSettings() {
+    const response = await fetch("/api/settings", { cache: "no-store" });
+    const reply = await response.json();
+    if (!info) {
+      info = reply;
+      buildForm();
+    }
+    showSettings(reply);
+  }
+
+  async function saveSettings() {
+    $("save").disabled = true;
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readForm()),
+      });
+      const reply = await response.json();
+      if (!response.ok) throw new Error(typeof reply.detail === "string" ? reply.detail : JSON.stringify(reply.detail));
+      showSettings(reply);
+      $("save-status").textContent = "Saved · loads again next time you start GestureGame";
+      $("save-status").className = "small muted";
+    } catch (error) {
+      $("save-status").textContent = "Not saved: " + error.message;
+      $("save-status").className = "small err";
+      $("save").disabled = false;
+    }
+    refresh();
+  }
+
   $("arm").onclick = () => post("/api/mouse/arm");
   $("disarm").onclick = () => post("/api/mouse/disarm");
   $("recalibrate").onclick = () => post("/api/controller/recalibrate");
-  refresh();
+  $("save").onclick = saveSettings;
+  $("defaults").onclick = () => { fillForm(info.defaults); changed(); };
+  window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault(); });
+
+  loadSettings().then(refresh);
   setInterval(refresh, 200);
 </script>
 </body>

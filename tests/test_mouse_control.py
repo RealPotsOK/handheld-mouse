@@ -436,3 +436,125 @@ def test_ring_and_top_chord_does_nothing():
         rig.run(200)
         assert rig.mouse.snapshot()["state"] == "ARMED"
         assert rig.keys.taps == [] and rig.sink.events == []
+
+
+def toggle_on(rig, button=MOVE):
+    rig.run(4, buttons=button)
+    rig.run(4)
+
+
+def test_buttons_can_be_given_other_actions():
+    buttons = {"GAZE": "toggle_move", "MOVE": "left_click", "LEFT": "middle_click",
+               "RIGHT": "escape", "SCROLL": "none"}
+    rig = Rig()
+    rig.mouse.configure(MouseSettings(), buttons, auto_arm=False)
+    rig.armed()
+    toggle_on(rig, GAZE)  # The top button now toggles movement.
+    assert rig.mouse.snapshot()["moving"] and rig.keys.taps == []
+    rig.run(40, rate=(60, 0, 0))
+    assert rig.sink.x > 520
+
+    rig.sink.events.clear()
+    rig.run(4, buttons=MOVE)  # Thumb is now the left button ...
+    rig.run(4)
+    assert rig.sink.events == [("down", "left", 1), ("up", "left", 1)]
+    assert rig.mouse.snapshot()["moving"]  # ... and no longer toggles movement.
+
+    rig.sink.events.clear()
+    rig.run(4, buttons=LEFT)  # Index is a held middle button: it drags too.
+    rig.run(10, buttons=LEFT, rate=(60, 0, 0))
+    rig.run(4)
+    assert rig.sink.events[0] == ("down", "middle", 1) and rig.sink.events[-1] == ("up", "middle", 1)
+    assert any(event[0] == "move" and event[3] == "middle" for event in rig.sink.events)
+
+    rig.run(4, buttons=RIGHT)  # Middle finger: Escape on press.
+    rig.run(4)
+    assert rig.keys.taps == ["escape"]
+
+    rig.sink.events.clear()
+    rig.run(40, buttons=SCROLL, rate=(0, 60, 0))  # Ring does nothing: the pointer keeps moving.
+    rig.run(4)
+    assert kinds(rig, "move") and not kinds(rig, "scroll") and not kinds(rig, "down")
+
+
+def test_back_action_and_arming_still_needs_released_physical_buttons():
+    rig = Rig()
+    rig.mouse.configure(MouseSettings(), {"SCROLL": "back", "GAZE": "none"}, auto_arm=False)
+    rig.run(3, buttons=GAZE)  # A button set to Nothing still blocks arming while held.
+    with pytest.raises(MouseControlError, match="Release"):
+        rig.mouse.arm()
+    rig.armed()
+    rig.run(4, buttons=SCROLL)
+    rig.run(4)
+    assert rig.sink.events == [("down", "back", 1), ("up", "back", 1)]
+    rig.run(200, buttons=GAZE)
+    rig.run(4)
+    assert rig.keys.taps == []  # Top set to Nothing: no Escape, no Back.
+
+
+def test_pointer_and_scroll_speed():
+    def travel(speed):
+        rig = Rig(MouseSettings(gain_slow=6.0 * speed, gain_fast=22.0 * speed)).armed()
+        toggle_on(rig)
+        rig.run(40, rate=(40, 0, 0))
+        return rig.sink.x - 500
+
+    assert travel(2.0) > travel(1.0) * 1.8
+
+    def scrolled(gain):
+        rig = Rig(MouseSettings(scroll_gain=gain)).armed()
+        rig.run(40, buttons=SCROLL, rate=(0, -50, 0))
+        rig.run(100, buttons=SCROLL)
+        return sum(event[1] for event in kinds(rig, "scroll"))
+
+    assert scrolled(2.0) > scrolled(1.0) * 1.8 > 0
+
+
+def test_changing_axes_while_armed_applies_at_once():
+    rig = Rig().armed()
+    toggle_on(rig)
+    rig.mouse.configure(MouseSettings(axis_x="-x", axis_y="+z", axis_yaw="off"), {}, auto_arm=False)
+    assert rig.mouse.snapshot()["moving"]
+    rig.run(40, rate=(60, 0, 0))  # Roll right now moves left.
+    assert rig.sink.x < 480 and rig.sink.y == 400
+    rig.run(40, rate=(0, 0, 60))  # Twist now moves vertically.
+    assert rig.sink.y > 420
+
+
+def test_auto_arm_arms_once_per_connection():
+    rig = Rig()
+    rig.mouse.configure(MouseSettings(), {}, auto_arm=True)
+    rig.mouse.check_auto_arm()
+    assert not rig.mouse.snapshot()["armed"]  # No controller yet.
+    rig.run(3, imu_ready=False)
+    rig.mouse.check_auto_arm()
+    assert not rig.mouse.snapshot()["armed"]  # Still calibrating.
+    rig.run(3, buttons=LEFT)
+    rig.mouse.check_auto_arm()
+    assert not rig.mouse.snapshot()["armed"]  # A button is held.
+    rig.run(3)
+    rig.mouse.check_auto_arm()
+    snapshot = rig.mouse.snapshot()
+    assert snapshot["armed"] and not snapshot["moving"] and "automatically" in snapshot["reason"]
+
+    rig.mouse.disarm("Disarmed from the page")
+    rig.run(3)
+    rig.mouse.check_auto_arm()
+    assert not rig.mouse.snapshot()["armed"]  # A manual disarm sticks while connected.
+
+    rig.now += 0.5  # Unplugged ...
+    rig.mouse.check_link()
+    rig.mouse.check_auto_arm()
+    rig.run(3)  # ... and plugged back in.
+    rig.mouse.check_auto_arm()
+    assert rig.mouse.snapshot()["armed"]
+
+
+def test_auto_arm_off_never_arms():
+    rig = Rig()
+    rig.run(3)
+    rig.mouse.check_auto_arm()
+    assert not rig.mouse.snapshot()["armed"]
+    rig.mouse.configure(MouseSettings(), {}, auto_arm=True)  # Turning it on arms when ready.
+    rig.mouse.check_auto_arm()
+    assert rig.mouse.snapshot()["armed"]

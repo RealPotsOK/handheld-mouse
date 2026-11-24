@@ -1,0 +1,83 @@
+"""Settings the user changes on the web page, saved as JSON and loaded at the next start."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from .mouse_control import DEFAULT_BUTTONS, ROLES, MouseSettings
+
+Axis = Literal["+x", "-x", "+y", "-y", "+z", "-z"]
+ButtonName = Literal["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"]
+Role = Literal[
+    "toggle_move", "left_click", "right_click", "scroll", "escape_back",
+    "middle_click", "escape", "back", "none",
+]
+assert set(Role.__args__) == set(ROLES)  # type: ignore[attr-defined]
+
+# Shown on the page.
+BUTTON_LABELS = {"GAZE": "Top", "MOVE": "Thumb", "LEFT": "Index finger", "RIGHT": "Middle finger",
+                 "SCROLL": "Ring finger"}
+ROLE_LABELS = {
+    "toggle_move": "Toggle pointer movement",
+    "left_click": "Left click (hold to drag, double-click)",
+    "right_click": "Right click (hold to drag)",
+    "scroll": "Scroll: hold and tilt · tap for middle click",
+    "escape_back": "Escape on tap · Back when held",
+    "middle_click": "Middle click",
+    "escape": "Escape",
+    "back": "Back",
+    "none": "Nothing",
+}
+AXIS_LABELS = {
+    "+x": "Roll (X)", "-x": "Roll reversed (−X)",
+    "+y": "Pitch (Y)", "-y": "Pitch reversed (−Y)",
+    "+z": "Twist (Z)", "-z": "Twist reversed (−Z)",
+    "off": "Off",
+}
+
+
+class ControllerSettings(BaseModel):
+    axis_x: Axis = "+x"                      # Rotation that moves the pointer right.
+    axis_y: Axis = "+y"                      # Rotation that moves the pointer down.
+    axis_yaw: Axis | Literal["off"] = "-z"   # Extra rotation added to horizontal motion.
+    pointer_speed: float = Field(1.0, ge=0.1, le=5.0)
+    scroll_speed: float = Field(1.0, ge=0.1, le=5.0)
+    buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
+    auto_arm: bool = False
+
+    @field_validator("buttons")
+    @classmethod
+    def _every_button(cls, value: dict[str, str]) -> dict[str, str]:
+        return {**DEFAULT_BUTTONS, **value}
+
+    def mouse_settings(self) -> MouseSettings:
+        return MouseSettings(
+            axis_x=self.axis_x,
+            axis_y=self.axis_y,
+            axis_yaw=self.axis_yaw,
+            gain_slow=MouseSettings.gain_slow * self.pointer_speed,
+            gain_fast=MouseSettings.gain_fast * self.pointer_speed,
+            scroll_gain=self.scroll_speed,
+        )
+
+
+def load(path: Path, defaults: ControllerSettings) -> tuple[ControllerSettings, str | None]:
+    """Saved settings, or ``defaults`` with a message when the file is missing or unreadable."""
+    if not path.is_file():
+        return defaults, None
+    try:
+        return ControllerSettings.model_validate(json.loads(path.read_text(encoding="utf-8"))), None
+    except (OSError, ValueError, ValidationError) as error:
+        return defaults, f"Could not read {path}, using defaults: {error}"
+
+
+def save(path: Path, settings: ControllerSettings) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(settings.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)

@@ -12,8 +12,11 @@
                           the tilt angle, or step through an open context menu; the pointer
                           stays still while the ring is held.
 
-Arm it from the local web page (app.py). Movement is always off right after arming, so the pointer
-never moves until you press MOVE.
+Arm it from the local web page (app.py), or let it arm itself each time the controller connects.
+Movement is always off right after arming, so the pointer never moves until you press MOVE.
+
+The table above is the default. Each physical button can be given another action (see ROLES), which
+is done by translating physical buttons into these logical ones before anything else runs.
 """
 
 from __future__ import annotations
@@ -33,6 +36,26 @@ from .mouse_output import MouseButton, MouseOutputError, MouseSink, Rect
 
 GAZE, MOVE, LEFT, RIGHT, SCROLL = 0x01, 0x02, 0x04, 0x08, 0x10
 _AXES = {"x": 0, "y": 1, "z": 2}
+# Physical buttons, by the name of their bit in the controller frame.
+BUTTON_BITS = {"GAZE": GAZE, "MOVE": MOVE, "LEFT": LEFT, "RIGHT": RIGHT, "SCROLL": SCROLL}
+# Actions that drive one of the logical buttons above (with all their timing rules).
+ROLE_BITS = {
+    "toggle_move": MOVE,
+    "left_click": LEFT,
+    "right_click": RIGHT,
+    "scroll": SCROLL,
+    "escape_back": GAZE,
+}
+# Every action a button can have: the logical ones plus simple one-shot actions.
+ROLES = (*ROLE_BITS, "middle_click", "escape", "back", "none")
+BUTTON_NAMES = {"GAZE": "top", "MOVE": "thumb", "LEFT": "index", "RIGHT": "middle", "SCROLL": "ring"}
+DEFAULT_BUTTONS = {
+    "GAZE": "escape_back",
+    "MOVE": "toggle_move",
+    "LEFT": "left_click",
+    "RIGHT": "right_click",
+    "SCROLL": "scroll",
+}
 
 
 class MouseControlError(RuntimeError):
@@ -62,6 +85,7 @@ class MouseSettings:
     scroll_linear: float = 30.0   # Scroll speed (px/s) per degree beyond the dead zone ...
     scroll_quadratic: float = 6.0  # ... plus this per degree squared, so big tilts go fast.
     scroll_max: float = 4000.0    # Scroll speed cap, px/s.
+    scroll_gain: float = 1.0      # Multiplies the scroll speed (the user's scroll speed setting).
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
     menu_repeat_delay_s: float = 0.45  # Holding the tilt repeats after this ...
@@ -106,6 +130,8 @@ class MouseController:
         clock: Callable[[], float] = time.monotonic,
         keys: Any = None,
         desktop: DesktopProbe | None = None,
+        buttons: dict[str, str] | None = None,
+        auto_arm: bool = False,
     ) -> None:
         self.sink = sink
         self._keys = keys  # Anything with tap(key, command=False): Escape, Enter, arrows, Cmd+[.
@@ -113,9 +139,11 @@ class MouseController:
         self.controller = controller
         self.settings = settings or MouseSettings()
         self.clock = clock
-        self._axis_x = parse_axis(self.settings.axis_x)
-        self._axis_y = parse_axis(self.settings.axis_y)
-        self._axis_yaw = None if self.settings.axis_yaw == "off" else parse_axis(self.settings.axis_yaw)
+        self._apply_axes()
+        self._buttons = {**DEFAULT_BUTTONS, **(buttons or {})}
+        self.auto_arm = auto_arm
+        self._auto_pending = False                    # Controller just connected: auto-arm once.
+        self._was_live = False
         self._gestures = ButtonGestures(self.settings.gesture_timing())
         self._gravity: list[float] | None = None      # Low-passed accelerometer direction.
         self._ring_neutral: list[float] | None = None  # Gravity when the ring went down.
@@ -128,8 +156,9 @@ class MouseController:
         self._reason = "Select Arm to control the pointer"
         self._error: str | None = None
         self._moving = False                          # MOVE toggle: wrist moves the pointer.
-        self._held: dict[MouseButton, bool] = {"left": False, "right": False}
-        self._previous_buttons = 0
+        self._held: dict[MouseButton, bool] = {"left": False, "right": False, "middle": False}
+        self._previous_buttons = 0                    # Logical buttons (after remapping).
+        self._previous_physical = 0                   # Physical buttons as the controller sent them.
         self._previous_device_us: int | None = None
         self._remainder = [0.0, 0.0]
         self._scroll_remainder = [0.0, 0.0]
@@ -156,11 +185,62 @@ class MouseController:
     def _watch(self) -> None:
         while not self._stop.wait(0.05):
             self.check_link()
+            self.check_auto_arm()
 
     def check_link(self) -> None:
         with self._lock:
             if self._state == "ARMED" and self.controller.live_frame() is None:
                 self.disarm("Controller signal lost; buttons released")
+
+    def check_auto_arm(self) -> None:
+        """Arm once each time the controller connects, as soon as it is calibrated and idle."""
+        with self._lock:
+            live = self.controller.live_frame() is not None
+            if live and not self._was_live:
+                self._auto_pending = True
+            self._was_live = live
+            if not (self.auto_arm and self._auto_pending and live) or self._state == "ARMED":
+                return
+            try:
+                self.arm()
+            except MouseControlError:
+                return  # Still calibrating, a button is held, or no permission: try again shortly.
+            self._auto_pending = False
+            self._reason = f"Armed automatically · {self._move_hint()}"
+
+    def configure(self, settings: MouseSettings, buttons: dict[str, str], auto_arm: bool) -> None:
+        """Apply new axes, speeds, button actions and auto-arm. Works while armed."""
+        with self._lock:
+            self._release_all()
+            self.settings = settings
+            self._apply_axes()
+            self._buttons = {**DEFAULT_BUTTONS, **buttons}
+            if auto_arm and not self.auto_arm:
+                self._auto_pending = True  # Turning it on arms now if the controller is ready.
+            self.auto_arm = auto_arm
+            self._previous_buttons = self._logical(self._previous_physical)
+            self._gestures = ButtonGestures(settings.gesture_timing())
+            self._cancel_gestures()
+            self._reset_motion()
+
+    def _apply_axes(self) -> None:
+        self._axis_x = parse_axis(self.settings.axis_x)
+        self._axis_y = parse_axis(self.settings.axis_y)
+        self._axis_yaw = None if self.settings.axis_yaw == "off" else parse_axis(self.settings.axis_yaw)
+
+    def _move_hint(self) -> str:
+        names = [BUTTON_NAMES[name] for name, role in self._buttons.items() if role == "toggle_move"]
+        if not names:
+            return "no button is set to toggle pointer movement"
+        return f"press the {' or '.join(names)} button to turn pointer movement on or off"
+
+    def _logical(self, physical: int) -> int:
+        """Physical buttons -> the logical buttons their actions drive."""
+        mask = 0
+        for name, bit in BUTTON_BITS.items():
+            if physical & bit:
+                mask |= ROLE_BITS.get(self._buttons.get(name, "none"), 0)
+        return mask
 
     # Commands ------------------------------------------------------------------------------
 
@@ -177,14 +257,16 @@ class MouseController:
                 raise MouseControlError("Release all controller buttons before arming")
             self._reset_motion()
             self._moving = False
-            self._previous_buttons = frame.buttons
-            self._gestures.reset(frame.buttons)
+            self._previous_physical = frame.buttons
+            self._previous_buttons = self._logical(frame.buttons)
+            self._gestures.reset(self._previous_buttons)
             self._state = "ARMED"
-            self._reason = "Armed · press the thumb button to turn pointer movement on or off"
+            self._reason = f"Armed · {self._move_hint()}"
             self._error = None
 
     def disarm(self, reason: str = "Disarmed", state: str = "DISARMED") -> None:
         with self._lock:
+            self._auto_pending = False  # Stay disarmed until the controller connects again.
             self._release_all()
             self._state = state
             self._reason = reason
@@ -203,7 +285,8 @@ class MouseController:
             previous_us = self._previous_device_us
             self._previous_device_us = frame.device_us
             if self._state != "ARMED":
-                self._previous_buttons = frame.buttons
+                self._previous_physical = frame.buttons
+                self._previous_buttons = self._logical(frame.buttons)
                 return
             try:
                 self._process(frame, rates, now, previous_us)
@@ -213,9 +296,11 @@ class MouseController:
 
     def _process(self, frame, rates, now, previous_us) -> None:
         settings = self.settings
-        buttons = frame.buttons
+        physical = frame.buttons
+        buttons = self._logical(physical)
         changed = buttons ^ self._previous_buttons
         self._previous_buttons = buttons
+        previous_physical, self._previous_physical = self._previous_physical, physical
         self._update_gravity(frame.accel_mg)
 
         x, y = self.sink.position()
@@ -234,6 +319,7 @@ class MouseController:
             self._set_button("right", bool(buttons & RIGHT), x, y, now)
             if not buttons & RIGHT:
                 self._menu_candidate = (now, x, y)  # A context menu may be open now.
+        self._simple_actions(physical, previous_physical, x, y, now)
 
         if changed & MOVE and buttons & MOVE:
             # Thumb pressed: toggle pointer movement. Releasing the thumb does nothing.
@@ -295,6 +381,18 @@ class MouseController:
             self.sink.button("middle", True, x, y, 1)
             self.sink.button("middle", False, x, y, 1)
         # "teach" and "console" (ring + top chords) belonged to gaze and the website: ignored.
+
+    def _simple_actions(self, physical: int, previous: int, x: float, y: float, now: float) -> None:
+        """Buttons set to middle click (held like a mouse button), Escape or Back (on press)."""
+        middle = any(
+            physical & bit for name, bit in BUTTON_BITS.items() if self._buttons.get(name) == "middle_click"
+        )
+        if middle != self._held["middle"]:
+            self._set_button("middle", middle, x, y, now)
+        pressed = physical & ~previous
+        for name, bit in BUTTON_BITS.items():
+            if pressed & bit and self._buttons.get(name) in ("escape", "back"):
+                self._command(self._buttons[name], x, y)
 
     def _tap_key(self, key: str, command: bool = False) -> None:
         if self._keys is None:
@@ -378,7 +476,10 @@ class MouseController:
             self._scroll_remainder = [0.0, 0.0]
             return
         self._gestures.mark_ring_active()
-        speed = min(settings.scroll_max, settings.scroll_linear * excess + settings.scroll_quadratic * excess**2)
+        speed = min(
+            settings.scroll_max,
+            (settings.scroll_linear * excess + settings.scroll_quadratic * excess**2) * settings.scroll_gain,
+        )
         index = 1 if sideways else 0
         # Nose up scrolls up (content moves down), like a scroll wheel; roll left scrolls left.
         self._scroll_remainder[index] += -math.copysign(speed * dt, value)
@@ -427,9 +528,7 @@ class MouseController:
         left, top, width, height = _union(self.sink.displays())
         x = _clamp(x, left, left + width - 1)
         y = _clamp(y, top, top + height - 1)
-        drag: MouseButton | None = (
-            "left" if self._held["left"] else "right" if self._held["right"] else None
-        )
+        drag: MouseButton | None = next((name for name, held in self._held.items() if held), None)
         self.sink.move(x, y, dx, dy, drag)
 
     def _set_button(self, name: MouseButton, down: bool, x: float, y: float, now: float) -> None:
@@ -451,7 +550,7 @@ class MouseController:
         self._scroll_remainder = [0.0, 0.0]
 
     def _release_all(self) -> None:
-        for name in ("left", "right"):
+        for name in list(self._held):
             if self._held[name]:
                 self._held[name] = False
                 try:
@@ -475,5 +574,7 @@ class MouseController:
                 "held": [name for name, held in self._held.items() if held],
                 "scrolling": armed and self._gestures.ring_free() and not self._ring_menu,
                 "menu": self._menu is not None,
+                "auto_arm": self.auto_arm,
+                "buttons": dict(self._buttons),
                 "settings": asdict(self.settings),
             }
