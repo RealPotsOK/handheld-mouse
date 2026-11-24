@@ -26,7 +26,7 @@ ROLE_LABELS = {
     "toggle_move": "Toggle pointer movement",
     "left_click": "Left click (hold to drag, double-click)",
     "right_click": "Right click (hold to drag)",
-    "scroll": "Scroll: hold and tilt · tap for middle click",
+    "scroll": "Scroll: hold and tilt for a step · tap for middle click",
     "escape_back": "Escape on tap · Back when held",
     "middle_click": "Middle click",
     "escape": "Escape",
@@ -49,7 +49,8 @@ class ControllerSettings(BaseModel):
     x_speed: float = Field(1.0, ge=0.1, le=5.0)  # Per sensor axis, on top of pointer_speed.
     y_speed: float = Field(1.0, ge=0.1, le=5.0)
     z_speed: float = Field(1.0, ge=0.1, le=5.0)
-    scroll_speed: float = Field(1.0, ge=0.1, le=5.0)
+    acceleration: float = Field(1.0, ge=0.0, le=1.0)  # 1 = fast flicks go further, 0 = none.
+    scroll_amount: int = Field(120, ge=10, le=2000)   # Pixels per scroll step (one tilt).
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
 
@@ -65,10 +66,12 @@ class ControllerSettings(BaseModel):
             axis_yaw=self.axis_yaw,
             gain_slow=MouseSettings.gain_slow * self.pointer_speed,
             gain_fast=MouseSettings.gain_fast * self.pointer_speed,
+            gain_flat=MouseSettings.gain_flat * self.pointer_speed,
+            acceleration=self.acceleration,
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,
-            scroll_gain=self.scroll_speed,
+            scroll_step_px=self.scroll_amount,
         )
 
 

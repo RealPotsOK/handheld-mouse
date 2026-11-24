@@ -65,7 +65,7 @@
   select { padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line);
            background: var(--card); color: var(--text); }
   .slider { display: flex; align-items: center; gap: 12px; }
-  .slider output { min-width: 44px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .slider output { min-width: 60px; font-variant-numeric: tabular-nums; font-weight: 600; }
   .axes { display: grid; grid-template-columns: 24px 1fr 64px; gap: 6px 10px; align-items: center;
           max-width: 420px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
   .axes .track { height: 8px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
@@ -137,8 +137,12 @@
     <div class="field"><label for="z_speed">Z axis speed</label>
       <div class="slider"><input type="range" id="z_speed" min="0.1" max="5" step="0.1"><output id="z_speed_out"></output></div>
       <span class="hint muted small">Each axis (the X / Y / Z bars above) on top of the pointer speed. Use these to make one rotation faster than another.</span></div>
-    <div class="field"><label for="scroll_speed">Scroll speed</label>
-      <div class="slider"><input type="range" id="scroll_speed" min="0.1" max="5" step="0.1"><output id="scroll_speed_out"></output></div></div>
+    <div class="field"><label for="acceleration">Acceleration</label>
+      <div class="slider"><input type="range" id="acceleration" min="0" max="1" step="0.05"><output id="acceleration_out"></output></div>
+      <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed.</span></div>
+    <div class="field"><label for="scroll_amount">Scroll amount</label>
+      <div class="slider"><input type="range" id="scroll_amount" min="10" max="1000" step="10"><output id="scroll_amount_out"></output></div>
+      <span class="hint muted small">Pixels per scroll step. Hold the ring and tilt about 8° for one step; level back to tilt again, or keep holding the tilt to repeat.</span></div>
 
     <h3>Buttons</h3>
     <div id="button-fields"></div>
@@ -159,7 +163,11 @@
 <script>
   const $ = (id) => document.getElementById(id);
   const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
-  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "scroll_speed"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_amount"];
+  const FORMAT = {
+    acceleration: (v) => Math.round(v * 100) + "%",
+    scroll_amount: (v) => v + " px",
+  };
   let actionError = null;
   let info = null;        // GET /api/settings: settings, defaults, labels.
   let dirty = false;
@@ -297,7 +305,10 @@
   }
 
   function updateOutputs() {
-    for (const key of SLIDERS) $(key + "_out").textContent = Number($(key).value).toFixed(1) + "×";
+    for (const key of SLIDERS) {
+      const value = Number($(key).value);
+      $(key + "_out").textContent = FORMAT[key] ? FORMAT[key](value) : value.toFixed(1) + "×";
+    }
     $("no-move").hidden = BUTTON_ORDER.some((bit) => $("button_" + bit).value === "toggle_move");
   }
 

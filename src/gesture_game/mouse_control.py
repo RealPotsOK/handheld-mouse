@@ -8,9 +8,9 @@
                           context menu stepped through with the ring, a press on the menu is Enter;
                           a press off the menu is a normal click, which closes it.
   RIGHT  (middle finger)  right button (hold to right-drag)
-  SCROLL (ring finger)    quick still tap: middle-click. Hold and tilt: scroll at a speed set by
-                          the tilt angle, or step through an open context menu; the pointer
-                          stays still while the ring is held.
+  SCROLL (ring finger)    quick still tap: middle-click. Hold and tilt: each tilt scrolls one step
+                          of a set amount (holding the tilt repeats it), or steps through an open
+                          context menu; the pointer stays still while the ring is held.
 
 Arm it from the local web page (app.py), or let it arm itself each time the controller connects.
 Movement is always off right after arming, so the pointer never moves until you press MOVE.
@@ -81,15 +81,18 @@ class MouseSettings:
     axis_gain_x: float = 1.0      # Per sensor axis speed: multiplies rotation about X, Y, Z ...
     axis_gain_y: float = 1.0      # ... before it is turned into pointer motion.
     axis_gain_z: float = 1.0
-    gain_slow: float = 6.0        # Pointer points per degree for slow, careful motion.
-    gain_fast: float = 22.0       # Points per degree for fast flicks.
+    gain_slow: float = 6.0        # Pointer points per degree for slow, careful motion ...
+    gain_fast: float = 22.0       # ... and for fast flicks (mouse acceleration).
     fast_dps: float = 150.0       # Speed at which the gain reaches gain_fast.
-    scroll_dead_deg: float = 0.0  # Ring held: no dead zone, any tilt from the press angle scrolls.
-    scroll_linear: float = 20.0   # Scroll speed (px/s) per degree of tilt ...
-    scroll_quadratic: float = 1.5  # ... plus this per degree squared (10° ≈ 350 px/s, 20° ≈ 1000).
+    gain_flat: float = 12.0       # Points per degree at every speed when acceleration is 0.
+    acceleration: float = 1.0     # 1: slow → gain_slow, fast → gain_fast. 0: always gain_flat.
+    scroll_step_px: float = 120.0  # Ring held: each tilt scrolls this many pixels ...
+    scroll_step_deg: float = 8.0  # ... once the tilt from the press angle reaches this ...
+    scroll_rearm_deg: float = 5.0  # ... and the next step needs it back within this.
+    scroll_repeat_delay_s: float = 0.45  # Holding the tilt repeats the step after this ...
+    scroll_repeat_s: float = 0.15  # ... every this long.
+    scroll_glide_s: float = 0.08  # A step is sent over this long so it looks smooth.
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
-    scroll_max: float = 4000.0    # Scroll speed cap, px/s.
-    scroll_gain: float = 1.0      # Multiplies the scroll speed (the user's scroll speed setting).
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
     menu_repeat_delay_s: float = 0.45  # Holding the tilt repeats after this ...
@@ -165,7 +168,8 @@ class MouseController:
         self._previous_physical = 0                   # Physical buttons as the controller sent them.
         self._previous_device_us: int | None = None
         self._remainder = [0.0, 0.0]
-        self._scroll_remainder = [0.0, 0.0]
+        self._scroll_pending = [0, 0]                 # Pixels of a scroll step still to send.
+        self._scroll_step: dict[str, Any] = {"held": None, "next": 0.0}
         self._last_click: tuple[float, float, float, int] | None = None
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
@@ -310,7 +314,7 @@ class MouseController:
         x, y = self.sink.position()
         if changed & SCROLL and buttons & SCROLL:
             self._ring_neutral = self._gravity
-            self._scroll_remainder = [0.0, 0.0]
+            self._scroll_step = {"held": None, "next": 0.0}
             self._ring_menu = self._menu_ready(x, y, now)
         for command in self._gestures.update(buttons, now):
             self._command(command, x, y)
@@ -336,6 +340,7 @@ class MouseController:
         if previous_us is not None:
             dt = ((frame.device_us - previous_us) % (1 << 32)) / 1e6
             dt = dt if 0 < dt <= 0.05 else None
+        self._send_scroll(dt)
 
         # SCROLL held: the pointer stays still; the tilt scrolls or steps a menu.
         if buttons & SCROLL:
@@ -360,7 +365,10 @@ class MouseController:
             return
         effective = speed - settings.deadzone_dps
         blend = _clamp(effective / settings.fast_dps, 0.0, 1.0)
-        gain = settings.gain_slow + (settings.gain_fast - settings.gain_slow) * blend
+        acceleration = _clamp(settings.acceleration, 0.0, 1.0)
+        slow = settings.gain_flat + (settings.gain_slow - settings.gain_flat) * acceleration
+        fast = settings.gain_flat + (settings.gain_fast - settings.gain_flat) * acceleration
+        gain = slow + (fast - slow) * blend
         scale = gain * effective / speed * dt
         self._remainder[0] += horizontal * scale
         self._remainder[1] += vertical * scale
@@ -473,27 +481,54 @@ class MouseController:
         if self._ring_menu:
             self._menu_step(horizontal, vertical, now)
             return
-        if dt is None or self._gestures.ring_held_for(now) < settings.ring_tap_s:
-            return
-        sideways = abs(horizontal) > abs(vertical)  # Lock to the dominant axis: no diagonal creep.
-        value = horizontal if sideways else vertical
-        excess = abs(value) - settings.scroll_dead_deg
-        if excess <= 0:
-            self._scroll_remainder = [0.0, 0.0]
+        direction = self._tilt_step(
+            self._scroll_step, horizontal, vertical, now, settings.scroll_step_deg,
+            settings.scroll_rearm_deg, settings.scroll_repeat_delay_s, settings.scroll_repeat_s,
+        )
+        if direction is None:
             return
         self._gestures.mark_ring_active()
-        speed = min(
-            settings.scroll_max,
-            (settings.scroll_linear * excess + settings.scroll_quadratic * excess**2) * settings.scroll_gain,
-        )
-        index = 1 if sideways else 0
+        amount = round(settings.scroll_step_px)
         # Nose up scrolls up (content moves down), like a scroll wheel; roll left scrolls left.
-        self._scroll_remainder[index] += -math.copysign(speed * dt, value)
-        self._scroll_remainder[1 - index] = 0.0
-        steps = [int(value) for value in self._scroll_remainder]
-        if any(steps):
-            self._scroll_remainder = [r - step for r, step in zip(self._scroll_remainder, steps, strict=True)]
-            self.sink.scroll(steps[0], steps[1])
+        if direction in ("up", "down"):
+            self._scroll_pending[0] += amount if direction == "up" else -amount
+        else:
+            self._scroll_pending[1] += amount if direction == "left" else -amount
+
+    def _send_scroll(self, dt: float | None) -> None:
+        """Send the pending scroll step a slice at a time, so one step takes scroll_glide_s."""
+        if not any(self._scroll_pending):
+            return
+        settings = self.settings
+        per_frame = max(1, math.ceil(settings.scroll_step_px * (dt or 0.005) / settings.scroll_glide_s))
+        out = [0, 0]
+        for index, pending in enumerate(self._scroll_pending):
+            if pending:
+                out[index] = int(math.copysign(min(abs(pending), per_frame), pending))
+                self._scroll_pending[index] -= out[index]
+        self.sink.scroll(out[0], out[1])
+
+    def _tilt_step(
+        self, state: dict[str, Any], horizontal: float, vertical: float, now: float,
+        step_deg: float, rearm_deg: float, repeat_delay_s: float, repeat_s: float,
+    ) -> str | None:
+        """One step (up/down/left/right) per tilt, repeating while the tilt is held, else None."""
+        sideways = abs(horizontal) > abs(vertical)  # The dominant axis wins: no diagonal steps.
+        value = horizontal if sideways else vertical
+        direction = ("right" if value > 0 else "left") if sideways else ("down" if value > 0 else "up")
+        if abs(value) < rearm_deg:
+            state["held"] = None
+            return None
+        if state["held"] != direction:
+            if abs(value) < step_deg:
+                return None
+            state["held"] = direction
+            state["next"] = now + repeat_delay_s
+        elif now >= state["next"]:
+            state["next"] = now + repeat_s
+        else:
+            return None
+        return direction
 
     def _menu_step(self, horizontal: float, vertical: float, now: float) -> None:
         """One arrow key per tilt, repeating while the tilt is held."""
@@ -501,20 +536,11 @@ class MouseController:
         if menu is None:
             self._ring_menu = False
             return
-        sideways = abs(horizontal) > abs(vertical)
-        value = horizontal if sideways else vertical
-        key = ("right" if value > 0 else "left") if sideways else ("down" if value > 0 else "up")
-        if abs(value) < settings.menu_rearm_deg:
-            menu["held"] = None
-            return
-        if menu["held"] != key:
-            if abs(value) < settings.menu_step_deg:
-                return
-            menu["held"] = key
-            menu["next"] = now + settings.menu_repeat_delay_s
-        elif now >= menu["next"]:
-            menu["next"] = now + settings.menu_repeat_s
-        else:
+        key = self._tilt_step(
+            menu, horizontal, vertical, now, settings.menu_step_deg, settings.menu_rearm_deg,
+            settings.menu_repeat_delay_s, settings.menu_repeat_s,
+        )
+        if key is None:
             return
         menu["steps"] += 1
         menu["last"] = now
@@ -553,7 +579,7 @@ class MouseController:
 
     def _reset_motion(self) -> None:
         self._remainder = [0.0, 0.0]
-        self._scroll_remainder = [0.0, 0.0]
+        self._scroll_pending = [0, 0]
 
     def _release_all(self) -> None:
         for name in list(self._held):

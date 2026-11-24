@@ -216,44 +216,40 @@ def kinds(rig, kind):
     return [event for event in rig.sink.events if event[0] == kind]
 
 
-def test_ring_tilt_sets_a_scroll_speed_that_lasts_while_held_still():
-    rig = Rig().armed()
-    rig.run(40, buttons=SCROLL | MOVE, rate=(0, -50, 0))  # Tilt nose up 10 degrees, even with MOVE.
-    rig.run(100, buttons=SCROLL)  # Hold still: the tilt angle keeps scrolling.
-    early = sum(event[1] for event in kinds(rig, "scroll"))
-    assert early > 0 and all(event[1] > 0 and event[2] == 0 for event in kinds(rig, "scroll"))
-    rig.run(100, buttons=SCROLL)
-    assert sum(event[1] for event in kinds(rig, "scroll")) > early * 1.5
-    assert not kinds(rig, "move") and not kinds(rig, "down")
+def scroll_total(rig, index=1):
+    return sum(event[index] for event in kinds(rig, "scroll"))
 
-    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # Back to neutral: stops almost at once ...
-    count = len(kinds(rig, "scroll"))
-    rig.run(100, buttons=SCROLL)
-    tail = kinds(rig, "scroll")[count:]
-    assert sum(abs(event[1]) for event in tail) <= 3  # ... (no dead zone: a pixel or two settling).
+
+def test_each_tilt_scrolls_one_step_of_a_set_amount():
+    rig = Rig().armed()
+    rig.run(40, buttons=SCROLL, rate=(0, -50, 0))  # Tilt nose up 10 degrees: one step up ...
+    rig.run(40, buttons=SCROLL)  # ... held still (not long enough to repeat): still one step.
+    scrolls = kinds(rig, "scroll")
+    assert scroll_total(rig) == 120 and all(event[2] == 0 for event in scrolls)
+    assert len(scrolls) > 1  # Sent in slices so it looks smooth.
+    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # Level back ...
+    assert scroll_total(rig) == 120
+    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # ... and tilt nose down: one step down.
+    rig.run(20, buttons=SCROLL)
+    assert scroll_total(rig) == 0
     rig.run(4)
-    assert not kinds(rig, "down")  # Release after scrolling is not a click.
+    assert not kinds(rig, "move") and not kinds(rig, "down")  # No pointer motion, no click.
 
 
-def test_bigger_tilt_scrolls_faster_and_the_dominant_axis_wins():
-    def total(pitch_rate, roll_rate=0):
-        rig = Rig().armed()
-        rig.run(40, buttons=SCROLL, rate=(roll_rate, pitch_rate, 0))
-        rig.run(100, buttons=SCROLL)
-        scrolls = kinds(rig, "scroll")
-        assert all(event[2] == 0 for event in scrolls)  # Locked to vertical: no diagonal creep.
-        return -sum(event[1] for event in scrolls)
-
-    assert total(60) > total(30) * 2 > 0  # Nose down scrolls down.
-    assert total(60, roll_rate=20) > 0
-
-
-def test_no_dead_zone_a_small_tilt_scrolls_slowly():
+def test_holding_the_tilt_repeats_the_step_and_the_dominant_axis_wins():
     rig = Rig().armed()
-    rig.run(40, buttons=SCROLL, rate=(0, 15, 0))  # 3 degrees nose down.
-    rig.run(200, buttons=SCROLL)  # 1 s.
-    slow = -sum(event[1] for event in kinds(rig, "scroll"))
-    assert 40 < slow < 150  # About 70 px/s: noticeable but controllable.
+    rig.run(40, buttons=SCROLL, rate=(20, 60, 0))  # 12 degrees nose down, 4 degrees roll.
+    rig.run(200, buttons=SCROLL)  # Held for 1 s: repeats after 0.45 s, then every 0.15 s.
+    assert all(event[2] == 0 for event in kinds(rig, "scroll"))
+    assert 4 <= -scroll_total(rig) / 120 <= 6.5
+
+
+def test_a_small_tilt_does_not_scroll():
+    rig = Rig().armed()
+    rig.run(20, buttons=SCROLL, rate=(0, 25, 0))  # 2.5 degrees.
+    rig.run(200, buttons=SCROLL)
+    rig.run(4)
+    assert not kinds(rig, "scroll") and not kinds(rig, "down")
 
 
 def test_no_dead_zone_the_slowest_wrist_motion_moves_the_pointer():
@@ -509,13 +505,27 @@ def test_pointer_and_scroll_speed():
 
     assert travel(2.0) > travel(1.0) * 1.8
 
-    def scrolled(gain):
-        rig = Rig(MouseSettings(scroll_gain=gain)).armed()
+    def scrolled(amount):
+        rig = Rig(MouseSettings(scroll_step_px=amount)).armed()
         rig.run(40, buttons=SCROLL, rate=(0, -50, 0))
-        rig.run(100, buttons=SCROLL)
-        return sum(event[1] for event in kinds(rig, "scroll"))
+        rig.run(40, buttons=SCROLL)
+        return scroll_total(rig)
 
-    assert scrolled(2.0) > scrolled(1.0) * 1.8 > 0
+    assert scrolled(300) == 300 and scrolled(40) == 40
+
+
+def test_acceleration_can_be_turned_off():
+    def fast_over_slow(acceleration):
+        def travel(rate, frames):
+            rig = Rig(MouseSettings(acceleration=acceleration)).armed()
+            toggle_on(rig)
+            rig.run(frames, rate=(rate, 0, 0))
+            return rig.sink.x - 500
+
+        return travel(160, 10) / travel(20, 80)  # The same 8 degrees, fast and slow.
+
+    assert fast_over_slow(1.0) > 2.5
+    assert fast_over_slow(0.0) == pytest.approx(1.0, abs=0.05)
 
 
 def test_changing_axes_while_armed_applies_at_once():

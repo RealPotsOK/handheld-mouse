@@ -34,8 +34,9 @@ def test_settings_round_trip_and_fill_missing_buttons(tmp_path):
     assert error is None and loaded == settings
     mouse = loaded.mouse_settings()
     assert mouse.axis_y == "-z" and mouse.gain_slow == pytest.approx(15.0) and mouse.axis_gain_x == 3.0
-    path.write_text('{"axis_x": "-x"}')  # A file saved before per-axis speeds existed still loads.
-    assert load(path, ControllerSettings())[0].z_speed == 1.0
+    path.write_text('{"axis_x": "-x", "scroll_speed": 2.0}')  # An older file still loads.
+    older = load(path, ControllerSettings())[0]
+    assert older.axis_x == "-x" and older.z_speed == 1.0 and older.scroll_amount == 120
 
 
 def test_bad_settings_are_rejected_and_a_bad_file_falls_back(tmp_path):
@@ -45,6 +46,8 @@ def test_bad_settings_are_rejected_and_a_bad_file_falls_back(tmp_path):
         ControllerSettings(buttons={"MOVE": "launch_rocket"})
     with pytest.raises(ValidationError):
         ControllerSettings(pointer_speed=50)
+    with pytest.raises(ValidationError):
+        ControllerSettings(acceleration=2)
     path = tmp_path / "controller-settings.json"
     path.write_text("{not json")
     loaded, error = load(path, ControllerSettings(pointer_speed=3))
@@ -56,12 +59,13 @@ def test_page_saves_settings_and_they_load_at_the_next_start(tmp_path):
         reply = client.get("/api/settings").json()
         assert reply["settings"] == reply["defaults"]
         assert set(reply["labels"]["roles"]) >= {"toggle_move", "none"}
-        new = {**reply["settings"], "axis_y": "-y", "scroll_speed": 0.5, "auto_arm": True,
+        new = {**reply["settings"], "axis_y": "-y", "scroll_amount": 300, "acceleration": 0.25, "auto_arm": True,
                "buttons": {**reply["settings"]["buttons"], "GAZE": "toggle_move", "MOVE": "none"}}
         assert client.put("/api/settings", json=new).status_code == 200
         mouse = client.get("/api/state").json()["mouse"]
         assert mouse["auto_arm"] is True and mouse["buttons"]["GAZE"] == "toggle_move"
-        assert mouse["settings"]["axis_y"] == "-y" and mouse["settings"]["scroll_gain"] == 0.5
+        assert mouse["settings"]["axis_y"] == "-y" and mouse["settings"]["scroll_step_px"] == 300
+        assert mouse["settings"]["acceleration"] == 0.25
         assert client.put("/api/settings", json={**new, "axis_x": "sideways"}).status_code == 422
 
     saved = json.loads((tmp_path / "controller-settings.json").read_text())
