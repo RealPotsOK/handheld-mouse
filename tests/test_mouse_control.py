@@ -1,11 +1,8 @@
 import math
 
 import pytest
-from fastapi.testclient import TestClient
 
-from gesture_game.app import create_app
-from gesture_game.config import Settings
-from gesture_game.controller import ControllerFrame, ControllerState, SerialControllerReader
+from gesture_game.controller import ControllerFrame, ControllerState
 from gesture_game.mouse_control import (
     GAZE,
     LEFT,
@@ -84,23 +81,19 @@ def rotate(vector, rotation):
 class Rig:
     """Feeds 200 Hz controller frames through ControllerState into MouseController."""
 
-    def __init__(self, settings=None, head=None):
+    def __init__(self, settings=None):
         self.now = 10.0
-        self.head_value = head
         self.sink = FakeSink()
         self.keys = FakeKeys()
         self.desktop = FakeDesktop()
-        self.consoles = []
         self.state = ControllerState(enabled=True, activation_frames=1, clock=lambda: self.now)
         self.mouse = MouseController(
             self.sink,
             self.state,
-            head=lambda: self.head_value,
-            settings=settings or MouseSettings(head_mode="off"),
+            settings=settings or MouseSettings(),
             clock=lambda: self.now,
             keys=self.keys,
             desktop=self.desktop,
-            open_console=lambda: self.consoles.append(self.now),
         )
         self.sequence = 0
         self.angle = [0.0, 0.0, 0.0]
@@ -164,47 +157,6 @@ def test_disarmed_controller_sends_nothing():
     assert rig.sink.events == []
 
 
-def test_wrist_moves_the_pointer_only_while_move_is_held():
-    rig = Rig().armed()
-    rig.run(40, rate=(60, 0, 0))  # Clutch released: wrist motion is ignored.
-    assert rig.sink.events == []
-    rig.run(20, buttons=MOVE, rate=(1, 0, 0))  # Below the deadzone.
-    assert rig.sink.events == []
-    rig.run(40, buttons=MOVE, rate=(60, 0, 0))  # Positive X rate is a roll to the right.
-    assert rig.sink.x > 520 and rig.sink.y == 400
-    x = rig.sink.x
-    rig.run(40, buttons=MOVE, rate=(0, 60, 0))  # Positive Y rate is nose down.
-    assert rig.sink.y > 420 and rig.sink.x == x
-    y = rig.sink.y
-    rig.run(40, rate=(0, 60, 0))  # Released again: the pointer stays put.
-    assert (rig.sink.x, rig.sink.y) == (x, y)
-
-
-def stroke(rig, linear_g, buttons=MOVE, push=30, brake=30, rest=60):
-    """Push the handle, brake it to a stop, then hold it still."""
-    rig.run(push, buttons=buttons, linear_g=linear_g)
-    rig.run(brake, buttons=buttons, linear_g=tuple(-value for value in linear_g))
-    rig.run(rest, buttons=buttons)
-
-
-def test_moving_the_handle_left_or_up_moves_the_pointer_the_same_way():
-    rig = Rig().armed()
-    rig.run(10, buttons=MOVE)
-    stroke(rig, (0, 0.4, 0))  # Sensor +Y points left.
-    assert rig.sink.x < 470 and rig.sink.y == 400
-    lowest = min(event[1] for event in rig.sink.events if event[0] == "move")
-    assert rig.sink.x - lowest <= 3  # Braking does not throw the pointer back to the right.
-
-    rig = Rig().armed()
-    rig.run(10, buttons=MOVE)
-    stroke(rig, (0, 0, 0.4))  # Sensor +Z points up.
-    assert rig.sink.y < 370 and rig.sink.x == 500
-
-    rig = Rig().armed()
-    stroke(rig, (0, 0.4, 0), buttons=0)  # Without the thumb clutch nothing moves.
-    assert rig.sink.events == []
-
-
 def test_a_still_tilted_handle_does_not_drift():
     rig = Rig().armed()
     rig.run(40, buttons=MOVE, rate=(0, 60, 0))  # Pitch down 12 degrees, then hold still.
@@ -254,7 +206,7 @@ def test_buttons_click_drag_and_double_click():
 
     rig.frame(buttons=RIGHT)
     assert rig.sink.events[-1] == ("down", "right", 1)  # Right button goes down at once.
-    rig.run(10, buttons=RIGHT | MOVE, rate=(60, 0, 0))
+    rig.run(10, buttons=RIGHT, rate=(60, 0, 0))  # Movement is still toggled on.
     assert rig.sink.events[-1][0] == "move" and rig.sink.events[-1][3] == "right"  # Right-drag.
     rig.frame()
     assert rig.sink.events[-1] == ("up", "right", 1)
@@ -331,7 +283,6 @@ def test_top_tap_is_escape_and_a_held_top_goes_back_once():
     assert rig.keys.taps == ["escape"]
 
     rig.run(160, buttons=GAZE)  # 0.8 s.
-    assert rig.mouse.snapshot()["cue"]["kind"] == "back"
     rig.run(200, buttons=GAZE)  # Still held (1.8 s): nothing yet.
     assert not kinds(rig, "down")
     rig.run(4)
@@ -345,20 +296,6 @@ def test_top_tap_is_escape_and_a_held_top_goes_back_once():
     rig.run(600, buttons=GAZE)  # 3 s: cancelled.
     rig.run(4)
     assert rig.keys.taps == ["escape", "cmd+["] and len(kinds(rig, "down")) == 1
-
-
-def test_holding_ring_and_top_opens_the_console_and_stays_armed():
-    for first in (SCROLL, GAZE):
-        rig = Rig().armed()
-        rig.run(10, buttons=first)
-        rig.run(150, buttons=GAZE | SCROLL)  # 0.75 s: not yet, but the cue shows.
-        assert rig.consoles == [] and rig.mouse.snapshot()["cue"]["kind"] == "console"
-        rig.run(400, buttons=GAZE | SCROLL)
-        rig.run(4, buttons=first)
-        rig.run(200)
-        assert len(rig.consoles) == 1
-        assert rig.mouse.snapshot()["state"] == "ARMED" and rig.mouse.snapshot()["console_opens"] == 1
-        assert rig.keys.taps == [] and rig.sink.events == []  # No Escape, Back, click or scroll.
 
 
 def test_signal_loss_disarms_and_releases_held_buttons():
@@ -439,156 +376,63 @@ def test_a_top_tap_closes_the_menu():
     assert rig.keys.taps[-1] == "escape" and not rig.mouse.snapshot()["menu"]
 
 
-def test_the_top_button_alone_never_moves_the_pointer():
-    rig = Rig(MouseSettings(head_mode="clutch"), head=(0.0, 0.0)).armed()
-    rig.run(20)
-    for step in range(80):  # Hold the top button while looking at the right edge.
-        rig.head_value = (22.0 + (step % 2) * 0.01, 0.0)
-        rig.frame(buttons=GAZE)
-    assert not any(event[0] == "move" for event in rig.sink.events)
-    assert rig.mouse.snapshot()["gaze_jumps"] == 0
+def test_thumb_press_toggles_wrist_movement_on_and_off():
+    rig = Rig().armed()
+    rig.run(40, rate=(60, 0, 0))  # Movement starts off: wrist motion is ignored.
+    assert rig.sink.events == [] and not rig.mouse.snapshot()["moving"]
+
+    rig.run(4, buttons=MOVE)  # Press and release the thumb: movement on.
+    rig.run(4)
+    assert rig.mouse.snapshot()["moving"]
+    rig.run(20, rate=(1, 0, 0))  # Below the deadzone.
+    assert rig.sink.events == []
+    rig.run(40, rate=(60, 0, 0))  # Positive X rate is a roll to the right; thumb not held.
+    assert rig.sink.x > 520 and rig.sink.y == 400
+    x = rig.sink.x
+    rig.run(40, rate=(0, 60, 0))  # Positive Y rate is nose down.
+    assert rig.sink.y > 420 and rig.sink.x == x
+    y = rig.sink.y
+
+    rig.run(4, buttons=MOVE)  # Press again: movement off.
+    rig.run(4)
+    assert not rig.mouse.snapshot()["moving"]
+    rig.run(40, rate=(0, 60, 0))
+    assert (rig.sink.x, rig.sink.y) == (x, y)
+
+    rig.run(200, buttons=MOVE, rate=(0, 0, 0))  # Holding the thumb is a single toggle.
+    rig.run(4)
+    assert rig.mouse.snapshot()["moving"]
 
 
-def test_thumb_jumps_to_gaze_first_then_only_the_wrist_moves():
-    rig = Rig(MouseSettings(head_mode="clutch"), head=(0.0, 0.0)).armed()
-    look(rig, (22.0, 0.0), frames=20, buttons=0)  # Looking right, nothing held: no motion.
-    assert not any(event[0] == "move" for event in rig.sink.events)
-
-    # Press the thumb and roll left at once: the first 0.2 s follows the gaze, not the wrist.
-    for step in range(38):
-        rig.head_value = (22.0 + (step % 2) * 0.01, 0.0)
-        rig.frame(buttons=MOVE, rate=(-60, 0, 0))
-        assert rig.mouse.snapshot()["aiming"]
-    assert rig.sink.x > 900 and rig.mouse.snapshot()["gaze_jumps"] == 1
-
-    # After 0.2 s: the gaze is ignored (look far left) and the wrist moves the pointer down.
+def test_moving_the_whole_handle_does_not_move_the_pointer():
+    rig = Rig().armed()
     rig.run(4, buttons=MOVE)
-    assert not rig.mouse.snapshot()["aiming"]
-    x = rig.sink.x
-    for step in range(40):
-        rig.head_value = (-22.0 + (step % 2) * 0.01, 0.0)
-        rig.frame(buttons=MOVE, rate=(0, 60, 0))
-    assert rig.sink.x == x and rig.sink.y > 420
-
-    # Release and press again: it jumps to the new gaze spot (far from the pointer).
-    look(rig, (-22.0, 0.0), frames=2, buttons=0)
-    look(rig, (-22.0, 0.0), frames=38, buttons=MOVE)
-    assert rig.sink.x < 100 and rig.mouse.snapshot()["gaze_jumps"] == 2
+    rig.run(4)
+    for linear_g in ((0, 0.4, 0), (0, 0, 0.4), (0.4, 0, 0)):
+        rig.run(30, linear_g=linear_g)  # Push the handle without rotating it ...
+        rig.run(30, linear_g=tuple(-value for value in linear_g))  # ... and brake.
+        rig.run(60)
+    assert rig.mouse.snapshot()["moving"]
+    assert not any(event[0] == "move" for event in rig.sink.events)
 
 
-def test_api_arm_requires_local_request_and_reports_disabled_sink():
-    reader = SerialControllerReader(ControllerState(enabled=False), discover=list)
-    app = create_app(Settings(), start_pipeline=False, controller_reader=reader)
-    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
-        snapshot = client.get("/api/mouse").json()
-        assert snapshot["available"] is False
-        assert client.post("/api/mouse/arm").status_code == 409
-        assert client.post("/api/mouse/disarm").json()["state"] == "DISARMED"
-    with TestClient(app, base_url="http://example.com") as client:
-        assert client.post("/api/mouse/arm").status_code == 403
+def test_disarming_turns_movement_off():
+    rig = Rig().armed()
+    rig.run(4, buttons=MOVE)
+    rig.run(4)
+    rig.mouse.disarm()
+    rig.mouse.arm()
+    assert not rig.mouse.snapshot()["moving"]
+    rig.run(40, rate=(60, 0, 0))
+    assert rig.sink.events == []
 
 
-# The user's layout: MacBook main display with two external monitors above it.
-MAIN = (0.0, 0.0, 1512.0, 982.0)
-UPPER_LEFT = (-1768.0, -1080.0, 1920.0, 1080.0)
-UPPER_RIGHT = (152.0, -1080.0, 1920.0, 1080.0)
-
-
-class MultiDisplaySink(FakeSink):
-    def __init__(self):
-        super().__init__()
-        self.x, self.y = 756.0, 491.0
-
-    def displays(self):
-        return [MAIN, UPPER_LEFT, UPPER_RIGHT]
-
-    def main_display(self):
-        return MAIN
-
-
-def look(rig, pose, frames=80, buttons=MOVE):
-    """Look at ``pose``; with the thumb, release it first so the press aims afresh."""
-    if buttons & MOVE:
-        rig.head_value = pose
-        rig.frame()
-    for step in range(frames):
-        rig.head_value = (pose[0] + (step % 2) * 0.01, *pose[1:])
-        rig.frame(buttons=buttons)
-
-
-def multi_rig(tmp_path):
-    rig = Rig(MouseSettings(head_mode="clutch"), head=(0.0, 0.0))
-    rig.sink = MultiDisplaySink()
-    rig.mouse = MouseController(
-        rig.sink,
-        rig.state,
-        head=lambda: rig.head_value,
-        settings=MouseSettings(head_mode="clutch"),
-        clock=lambda: rig.now,
-        gaze_path=tmp_path / "gaze-calibration.json",
-    )
-    return rig.armed()
-
-
-def test_uncalibrated_head_reaches_external_displays_by_extending_the_main_map(tmp_path):
-    rig = multi_rig(tmp_path)
-    look(rig, (0.0, 0.0), buttons=0)
-    look(rig, (0.0, -35.0))  # Look well above the MacBook.
-    assert rig.mouse.snapshot()["gaze_jumps"] == 1
-    assert rig.sink.y < 0  # The pointer is on an external display now.
-
-
-def test_saved_gaze_model_is_used_after_arming(tmp_path):
-    from gesture_game.gaze import GazeModel
-
-    # Synthetic user: screen point = 40 pt/deg of head turn + 3000 pt per unit of eye offset.
-    def point(yaw, pitch, ex, ey):
-        return (756 + 40 * yaw + 3000 * ex, 491 + 50 * pitch + 3000 * ey)
-
-    samples = []
-    for yaw, pitch, ex, ey in [
-        (0, 0, 0, 0), (-25, -15, 0.02, -0.03), (15, -15, -0.03, 0.02), (-5, 8, 0.04, 0.03),
-        (8, 5, -0.05, -0.01), (-30, -20, -0.01, 0.04), (20, -22, 0.05, -0.04), (3, -3, -0.04, 0.01),
-    ]:
-        samples.append(((yaw, pitch, ex, ey), point(yaw, pitch, ex, ey)))
-    GazeModel.fit(samples, displays=3).save(
-        tmp_path / "gaze-calibration.json", [MAIN, UPPER_LEFT, UPPER_RIGHT]
-    )
-
-    rig = Rig(MouseSettings(head_mode="clutch"), head=(0.0, 0.0, 0.0, 0.0))
-    rig.sink = MultiDisplaySink()
-    rig.mouse = MouseController(
-        rig.sink, rig.state, head=lambda: rig.head_value, settings=MouseSettings(head_mode="clutch"),
-        clock=lambda: rig.now, gaze_path=tmp_path / "gaze-calibration.json",
-    )
-    rig.armed()
-    assert rig.mouse.snapshot()["gaze_uses_eyes"] is True
-    look(rig, (0.0, 0.0, 0.0, 0.0), buttons=0)
-    look(rig, (-25.0, -15.0, -0.05, -0.03))  # Gaze up and to the left, on an external monitor.
-    expected = point(-25.0, -15.0, -0.05, -0.03)
-    assert rig.mouse.snapshot()["gaze_jumps"] == 1
-    assert rig.sink.x == pytest.approx(expected[0], abs=40)
-    assert rig.sink.y == pytest.approx(expected[1], abs=40)
-    assert rig.sink.y < 0
-
-
-
-def test_a_thumb_press_while_looking_near_the_pointer_only_nudges():
-    rig = Rig(MouseSettings(head_mode="clutch"), head=(0.0, 0.0)).armed()
-    look(rig, (22.0, 0.0), frames=40, buttons=MOVE)  # Jump to the right edge, then park.
-    look(rig, (22.0, 0.0), frames=4, buttons=0)
-    x = rig.sink.x
-    assert x > 900 and rig.mouse.snapshot()["gaze_jumps"] == 1
-    for step in range(40):  # Look at the parked pointer, press, and roll left at once.
-        rig.head_value = (22.0 + (step % 2) * 0.01, 0.0)
-        rig.frame(buttons=MOVE, rate=(-30, 0, 0))
-    assert rig.mouse.snapshot()["gaze_jumps"] == 1 and rig.sink.x < x  # The wrist moved it.
-
-
-def test_dragging_never_jumps_to_gaze():
-    rig = Rig(MouseSettings(head_mode="clutch"), head=(0.0, 0.0)).armed()
-    rig.run(4, buttons=LEFT)
-    for step in range(40):  # Looking far left while dragging.
-        rig.head_value = (-22.0 + (step % 2) * 0.01, 0.0)
-        rig.frame(buttons=LEFT | MOVE)
-    assert rig.mouse.snapshot()["gaze_jumps"] == 0 and rig.sink.x > 400
+def test_ring_and_top_chord_does_nothing():
+    for first in (SCROLL, GAZE):
+        rig = Rig().armed()
+        rig.run(10, buttons=first)
+        rig.run(400, buttons=GAZE | SCROLL)
+        rig.run(4, buttons=first)
+        rig.run(200)
+        assert rig.mouse.snapshot()["state"] == "ARMED"
+        assert rig.keys.taps == [] and rig.sink.events == []

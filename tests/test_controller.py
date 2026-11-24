@@ -1,15 +1,12 @@
 import pytest
-from fastapi.testclient import TestClient
 
-from gesture_game.app import create_app
-from gesture_game.config import Settings
+from gesture_game.app import try_arm
 from gesture_game.controller import (
     FRAME_SIZE,
     ControllerFrame,
     ControllerFrameError,
     ControllerState,
     FrameParser,
-    SerialControllerReader,
     crc8,
     decode_payload,
     encode_frame,
@@ -107,13 +104,23 @@ def test_state_counts_gaps_ignores_duplicates_and_handles_wraparound():
     assert snapshot["gyro_dps"][0] == pytest.approx(20.0)  # 200 mdeg across 10 ms
 
 
-def test_api_reports_disabled_controller_by_default():
-    reader = SerialControllerReader(ControllerState(enabled=False), discover=list)
-    app = create_app(Settings(), start_pipeline=False, controller_reader=reader)
-    with TestClient(app) as client:
-        assert client.get("/api/controller").json()["link"] == "DISABLED"
-        assert client.get("/api/input").json()["controller"]["enabled"] is False
-        assert client.post("/api/controller/recalibrate").status_code == 409
+def test_runner_arms_by_itself_once_the_controller_is_ready():
+    from gesture_game.mouse_control import MouseController
+
+    class Sink:
+        name = "fake"
+        available = True
+        unavailable_reason = None
+
+    clock = Clock()
+    state = ControllerState(enabled=True, activation_frames=1, clock=clock)
+    mouse = MouseController(Sink(), state, clock=clock)
+    assert "Connect" in try_arm(mouse, 0.0, None)
+    state.receive(frame(1, imu_ready=False))
+    assert "calibrated" in try_arm(mouse, 0.0, None)
+    state.receive(frame(2, device_us=10_000))
+    assert try_arm(mouse, 0.0, None) is None
+    assert mouse.snapshot()["armed"] and not mouse.snapshot()["moving"]
 
 
 def test_ble_notification_splits_payloads_and_matches_devices():
