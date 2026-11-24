@@ -1,0 +1,356 @@
+# -*- coding: utf-8 -*-
+"""Rebuild CONCEPT-MATCHED LEFT/RIGHT 2-piece shell from embedded FreeCAD spreadsheets.
+
+Open a spreadsheet-master .FCStd, edit HandlePoints/HandleSections,
+then run in FreeCAD's Python console:
+ exec(open('/path/to/02_Rebuild_Left_Right_From_Spreadsheet.FCMacro',encoding='utf-8').read())
+
+This reads ALL 31 sections from the embedded tables. It regenerates outer
+sketches, the capped inner cavity, and both LEFT/RIGHT solids. No screw bosses,
+button openings or holes are added. The top cavity is shortened if it breaks
+through the outer skin. The seam uses HandleSettings!B3 (Y position).
+"""
+import os
+import csv
+import math
+import FreeCAD as App
+import Part
+import Sketcher
+try:
+    import FreeCADGui as Gui
+except ImportError:
+    Gui = None
+
+RUN_MODE = 'APPLY_SHEET'
+DATA_FOLDER = None # Default: folder named Joystick_Handle_Spreadsheet_Data beside your saved FCStd
+
+SECTION_COLUMNS = ['section','sketch','origin_x_mm','origin_y_mm','origin_z_mm',
+                   'rotation_qx','rotation_qy','rotation_qz','rotation_qw',
+                   'degree','periodic','knots','multiplicities','pole_count']
+POINT_COLUMNS = ['section','pole','x_mm','y_mm','z_mm','weight']
+SHEET_SECTIONS = 'HandleSections'
+SHEET_POINTS = 'HandlePoints'
+FILE_SECTIONS = 'Joystick_Handle_Sections.csv'
+FILE_POINTS = 'Joystick_Handle_Points.csv'
+
+
+def log(message):
+    App.Console.PrintMessage('[HANDLE POINTS] ' + str(message) + '\n')
+
+def abort(message):
+    raise RuntimeError('[HANDLE POINTS] ' + str(message))
+
+def addr(col, row):
+    n = col + 1
+    s = ''
+    while n:
+        n, r = divmod(n-1, 26)
+        s = chr(65+r) + s
+    return s + str(row)
+
+def string(v):
+    if isinstance(v, float):
+        return format(v, '.17g')
+    return str(v)
+
+def floats_join(items):
+    return ';'.join(format(float(v), '.17g') for v in items)
+
+def ints_join(items):
+    return ';'.join(str(int(v)) for v in items)
+
+def parse_floats(value):
+    return [float(k.strip()) for k in str(value).split(';') if str(k).strip()]
+
+def parse_ints(value):
+    return [int(k.strip()) for k in str(value).split(';') if str(k).strip()]
+
+def number(x, desc):
+    try: return float(str(x).strip())
+    except Exception: abort('Invalid number in %s: %r' % (desc, x))
+
+def integer(x, desc):
+    a=number(x,desc)
+    if not math.isfinite(a) or abs(a-round(a))>0.0000001: abort('%s must be an integer' % desc)
+    return int(round(a))
+
+def data_dir(doc):
+    if DATA_FOLDER:
+        return os.path.expanduser(DATA_FOLDER)
+    parent = os.path.dirname(doc.FileName) if doc is not None and doc.FileName else os.path.expanduser('~/Downloads')
+    return os.path.join(parent, 'Joystick_Handle_Spreadsheet_Data')
+
+def master_and_sections(doc):
+    if not doc: abort('Open your editable Joystick Handle document first')
+    loft=doc.getObject('OuterLoft')
+    lower=doc.getObject('LowerLoft')
+    crown=doc.getObject('CrownLoft')
+    if loft is None or lower is None or crown is None:
+        abort('Missing rounded-crown lower/crown lofts. Open the rounded-top spreadsheet-master FCStd first.')
+    sections=list(lower.Sections)+list(crown.Sections)[1:]
+    if len(sections)<3:
+        abort('OuterLoft has fewer than 3 sections')
+    for sk in sections:
+        if sk.TypeId != 'Sketcher::SketchObject' or sk.GeometryCount != 1:
+            abort('%s is not a sketch with exactly one curve' % sk.Name)
+    return loft,sections
+
+def gather(doc):
+    loft,sketches=master_and_sections(doc)
+    doc.recompute()
+    srows=[];prows=[]
+    for i,sk in enumerate(sketches):
+        bs=sk.Geometry[0]
+        if not hasattr(bs,'getPoles') or not bs.isClosed():
+            abort('%s must contain one closed B-spline curve' % sk.Name)
+        pol=list(bs.getPoles())
+        knots=list(bs.getKnots())
+        mult=list(bs.getMultiplicities())
+        weights=list(bs.getWeights())
+        if len(weights)!=len(pol):
+            abort('Unexpected weights in %s' % sk.Name)
+        t=sk.Placement.Base
+        q=sk.Placement.Rotation.Q
+        srows.append([i,sk.Name,t.x,t.y,t.z,q[0],q[1],q[2],q[3],
+            int(bs.Degree),int(bs.isPeriodic()),floats_join(knots),ints_join(mult),len(pol)])
+        for k,pt in enumerate(pol):
+            prows.append([i,k,pt.x,pt.y,pt.z,weights[k]])
+    return srows,prows
+
+def write_sheet(doc,name,headers,rows):
+    old=doc.getObject(name)
+    if old is not None:
+        if old.TypeId != 'Spreadsheet::Sheet':
+            abort('%s exists but is not a Spreadsheet::Sheet' % name)
+        doc.removeObject(name)
+        doc.recompute()
+    sheet=doc.addObject('Spreadsheet::Sheet', name)
+    sheet.Label=name
+    for col,header in enumerate(headers):
+        sheet.set(addr(col,1),header)
+    for rowno,row in enumerate(rows,2):
+        for col,v in enumerate(row):
+            sheet.set(addr(col,rowno),string(v))
+    try:
+        sheet.setStyle('A1:'+addr(len(headers)-1,1),'bold','add')
+    except Exception:
+        pass
+    return sheet
+
+def write_csv(path,header,rows):
+    with open(path,'w',encoding='utf-8',newline='') as f:
+        w=csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+def export_active():
+    doc=App.ActiveDocument
+    srows,prows=gather(doc)
+    where=data_dir(doc)
+    os.makedirs(where,exist_ok=True)
+    write_csv(os.path.join(where,FILE_SECTIONS),SECTION_COLUMNS,srows)
+    write_csv(os.path.join(where,FILE_POINTS),POINT_COLUMNS,prows)
+    log('Wrote %d sections and %d exact B-spline poles to CSV folder:' % (len(srows),len(prows)))
+    log(where)
+    log('Creating native FreeCAD spreadsheets (may take a little while for ~1,000 poles)...')
+    write_sheet(doc,SHEET_SECTIONS,SECTION_COLUMNS,srows)
+    write_sheet(doc,SHEET_POINTS,POINT_COLUMNS,prows)
+    doc.recompute()
+    log('Created %s and %s in document. Save your FCStd now.' % (SHEET_SECTIONS,SHEET_POINTS))
+
+def read_csv_file(path,headers):
+    if not os.path.isfile(path):
+        abort('Missing CSV: %s. First run the EXPORT macro.' % path)
+    with open(path,'r',encoding='utf-8-sig',newline='') as f:
+        reader=csv.DictReader(f)
+        if list(reader.fieldnames or [])!=headers:
+            abort('Columns do not match in %s. Expected: %r' % (path,headers))
+        return [[r[h] for h in headers] for r in reader]
+
+def read_sheet_rows(doc,name,headers,count):
+    sheet=doc.getObject(name)
+    if sheet is None or sheet.TypeId!='Spreadsheet::Sheet':
+        abort('Missing %s native spreadsheet; run EXPORT first.' % name)
+    for col,h in enumerate(headers):
+        if str(sheet.get(addr(col,1))).strip()!=h:
+            abort('%s header %s does not match. Do not rename columns.' % (name,h))
+    rows=[]
+    for idx in range(count):
+        rownum=idx+2
+        rows.append([str(sheet.get(addr(c,rownum))) for c in range(len(headers))])
+    return rows
+
+def read_from_sheets(doc):
+    master, sketches=master_and_sections(doc)
+    sections=read_sheet_rows(doc,SHEET_SECTIONS,SECTION_COLUMNS,len(sketches))
+    expected=sum(integer(s[-1],'pole_count') for s in sections)
+    points=read_sheet_rows(doc,SHEET_POINTS,POINT_COLUMNS,expected)
+    return sections,points
+
+def check_and_build(section_rows,point_rows):
+    if not section_rows: abort('No sections found')
+    by_id={}
+    for r in section_rows:
+        if len(r)!=len(SECTION_COLUMNS): abort('Malformed section row')
+        i=integer(r[0],'section index')
+        if i in by_id:abort('Duplicate section %d'%i)
+        if not r[1].strip():abort('Missing sketch name in section %d'%i)
+        by_id[i]=r
+    if sorted(by_id)!=list(range(len(by_id))):
+        abort('Section indices must be sequential from zero')
+    groups={i:{} for i in by_id}
+    for r in point_rows:
+        if len(r)!=len(POINT_COLUMNS):abort('Malformed point row')
+        i=integer(r[0],'point section')
+        p=integer(r[1],'point pole')
+        if i not in groups:abort('Point belongs to missing section %d'%i)
+        if p in groups[i]:abort('Duplicate pole %d in section %d'%(p,i))
+        groups[i][p]=r
+    result=[]
+    for i in sorted(by_id):
+        r=by_id[i]
+        count=integer(r[-1],'pole_count')
+        if count<4:abort('Too few B-spline poles for section %d'%i)
+        if sorted(groups[i])!=list(range(count)):
+            abort('Section %d has incomplete or nonsequential poles'%i)
+        deg=integer(r[9],'degree')
+        periodic=bool(integer(r[10],'periodic'))
+        knots=parse_floats(r[11]);mults=parse_ints(r[12])
+        if len(knots)!=len(mults) or len(knots)<2 or sorted(knots)!=knots:
+            abort('Invalid knot/multiplicity data in section %d'%i)
+        poles=[App.Vector(number(groups[i][p][2],'pole x'),
+                          number(groups[i][p][3],'pole y'),
+                          number(groups[i][p][4],'pole z')) for p in range(count)]
+        weights=[number(groups[i][p][5],'weight') for p in range(count)]
+        if not all(w>0 and math.isfinite(w) for w in weights):
+            abort('Bad B-spline weight in section %d'%i)
+        bs=Part.BSplineCurve()
+        try:
+            bs.buildFromPolesMultsKnots(poles,mults,knots,periodic,deg,weights)
+        except Exception as exc:
+            abort('Could not rebuild B-spline %d: %s' % (i,exc))
+        if not bs.isClosed():
+            abort('Section %d is not closed; check pole edits'%i)
+        origin=App.Vector(*(number(r[k],'sketch origin') for k in (2,3,4)))
+        q=[number(r[k],'rotation') for k in (5,6,7,8)]
+        if abs(sum(v*v for v in q)-1.0)>0.0001:
+            abort('Rotation quaternion not unit length in section %d'%i)
+        placement=App.Placement(origin,App.Rotation(q[0],q[1],q[2],q[3]))
+        result.append((r[1].strip(),bs,placement))
+    return result
+
+
+MAX_CAVITY_Z=132.5
+MAX_OUTSIDE_VOLUME_MM3=0.05
+
+def rebuild():
+    doc=App.ActiveDocument
+    if doc is None:abort('Open your spreadsheet-master .FCStd first')
+    names=['OuterLoft','InnerLoft','HollowMaster','LeftShell','RightShell',
+           'LeftSplitBox','RightSplitBox','HandlePoints','HandleSections','HandleSettings']
+    missing=[name for name in names if doc.getObject(name) is None]
+    if missing:abort('Missing spreadsheet master objects: '+', '.join(missing))
+    # Spreadsheet values always win over the existing sketch geometry.
+    srows,prows=read_from_sheets(doc)
+    plan=check_and_build(srows,prows)
+    settings=doc.getObject('HandleSettings')
+    wall=float(settings.get('B2'))
+    seam=float(settings.get('B3'))
+    zmin=float(settings.get('B4'))
+    zmax=min(float(settings.get('B5')),MAX_CAVITY_Z)
+    if not (0.7<=wall<=8):abort('Wall thickness B2 must be 0.7 to 8 mm')
+    if abs(seam)>60:abort('Seam Y B3 is too far from centre')
+    if zmin>=zmax:abort('Cavity height limits reversed')
+    loft,sketches=master_and_sections(doc)
+    if len(plan)!=len(sketches) or [v[0] for v in plan]!=[v.Name for v in sketches]:
+        abort('Section names/count in the spreadsheet do not match the existing sketches')
+    compatible=[v for v in plan if zmin-.01 <= v[2].Base.z <= zmax+.01]
+    if len(compatible)<3:abort('Cavity needs at least 3 section profiles')
+    inner=doc.getObject('InnerLoft');outer=doc.getObject('OuterLoft')
+    doc.openTransaction('Rebuild CONCEPT-MATCHED LEFT/RIGHT shells from embedded spreadsheet')
+    try:
+        for sk,(_,bs,placement) in zip(sketches,plan):
+            if sk.GeometryCount!=1:abort('Edited sketch %s must contain one curve'%sk.Name)
+            sk.delGeometry(0);sk.Placement=placement;sk.addGeometry(bs,False)
+        all_inners=[]
+        for i,(_,bs,placement) in enumerate(compatible):
+            dest=doc.getObject('Inner_%02d'%i)
+            if dest is None:
+                dest=doc.addObject('Sketcher::SketchObject','Inner_%02d'%i)
+            lo=float(bs.FirstParameter);hi=float(bs.LastParameter)
+            ps=[bs.value(lo+(hi-lo)*k/28.0) for k in range(28)]
+            xmin=min(v.x for v in ps); xmax=max(v.x for v in ps)
+            ymin=min(v.y for v in ps); ymax=max(v.y for v in ps)
+            rx=(xmax-xmin)*.5;ry=(ymax-ymin)*.5
+            if rx<=wall+2 or ry<=wall+2:abort('Section %d too narrow for wall setting'%i)
+            cx=(xmin+xmax)*.5;cy=(ymin+ymax)*.5
+            sx=(rx-wall)/rx;sy=(ry-wall)/ry
+            newp=[App.Vector(cx+(v.x-cx)*sx,cy+(v.y-cy)*sy,0) for v in ps]
+            curve=Part.BSplineCurve();curve.interpolate(Points=newp,PeriodicFlag=True)
+            if not curve.isClosed():abort('Inner section %d failed to close'%i)
+            # Delete all existing geometry, or fill newly created sketches.
+            for k in range(dest.GeometryCount-1,-1,-1):dest.delGeometry(k)
+            dest.Placement=placement
+            dest.addGeometry(curve,False)
+            dest.Label='Inner %02d | z=%g mm'%(i,placement.Base.z)
+            all_inners.append(dest)
+        inner.Sections=all_inners
+        fbox=doc.getObject('LeftSplitBox');rbox=doc.getObject('RightSplitBox')
+        fbox.Length=220;fbox.Width=110+seam;fbox.Height=220
+        fbox.Placement.Base=App.Vector(-110,-110,-10)
+        rbox.Length=220;rbox.Width=110-seam;rbox.Height=220
+        rbox.Placement.Base=App.Vector(-110,seam,-10)
+        doc.recompute()
+        if outer.Shape.isNull() or not outer.Shape.isValid() or len(outer.Shape.Solids)!=1:
+            abort('OuterLoft invalid after spreadsheet edits')
+        while True:
+            doc.recompute()
+            if inner.Shape.isNull() or not inner.Shape.isValid() or len(inner.Shape.Solids)!=1:
+                abort('InnerLoft invalid after spreadsheet edits')
+            protrusion=inner.Shape.cut(outer.Shape).Volume
+            if protrusion <= MAX_OUTSIDE_VOLUME_MM3:break
+            if len(all_inners)<=3:
+                abort('Cannot close top without a cavity breach; check modified control points')
+            discarded=all_inners.pop()
+            inner.Sections=list(all_inners)
+            log('Top-roof guard shortened cavity from z=%g due to %g mm3 of overflow'%(
+                discarded.Placement.Base.z,protrusion))
+        inner_group=doc.getObject('InnerSketches')
+        if inner_group:inner_group.Group=all_inners
+        # Retire unused upper inner sketches from older 26-profile models.
+        for j in range(len(all_inners), 40):
+            leftover=doc.getObject('Inner_%02d'%j)
+            if leftover is not None:
+                doc.removeObject(leftover.Name)
+        top_z=all_inners[-1].Placement.Base.z
+        settings.set('B5',string(top_z))
+        doc.recompute()
+        for name in ('OuterLoft','InnerLoft','HollowMaster','LeftShell','RightShell'):
+            obj=doc.getObject(name)
+            if obj.Shape.isNull() or not obj.Shape.isValid() or len(obj.Shape.Solids)!=1:
+                abort('Bad solid after rebuild: '+name)
+        # An exterior hole can still be present even if each Boolean is a valid solid.
+        # The containment test above explicitly prevents this failure.
+        doc.commitTransaction()
+    except Exception:
+        doc.abortTransaction();doc.recompute()
+        raise
+    for obj in doc.Objects:
+        try:obj.ViewObject.Visibility=False
+        except Exception:pass
+    doc.getObject('LeftShell').ViewObject.Visibility=True
+    doc.getObject('RightShell').ViewObject.Visibility=True
+    doc.recompute()
+    if doc.FileName:
+        # Keep a one-time backup before changing an older model in place.
+        import shutil
+        base,ext=os.path.splitext(doc.FileName)
+        backup=base+'_Before_Left_Right_Rebuild'+ext
+        if not os.path.isfile(backup):shutil.copy2(doc.FileName,backup)
+        doc.save()
+    log('CLOSED TOP confirmed. Inner top z=%g mm, outer height max=%g mm'%(
+        top_z,max(v[2].Base.z for v in plan)))
+    log('Regenerated LEFT/RIGHT shells, %d spreadsheet-controlled outer profiles, %d cavity profiles; no holes/bosses'%(len(plan),len(all_inners)))
+    log('File: '+str(doc.FileName))
+
+rebuild()

@@ -1,0 +1,30 @@
+✔ publication retries preserve positions and reconcile lost activation without a draft release (44.427833ms)
+✔ replay cannot start with unseen or prefetched candidates; every discovery phase is consumed first (6.086333ms)
+✔ an empty tag feed explores unseen playable videos before replay; snapshot errors remain retryable (1.479625ms)
+✔ network failure in a page is not exhaustion or permission to replay (1.093083ms)
+✔ shuffle cycles avoid immediate repeats, ignore disabled/nonembedded posts and support one video (0.661834ms)
+✔ replay errors do not consume a deck position and a fresh snapshot still discovers new unseen posts (2.075875ms)
+✔ feed history uses coverage once per post across filters and layers, excludes prefetch and disabled posts (0.991125ms)
+✔ expired Recent proof still reconstructs history, scans are bounded and failed chunks retry without omissions (2.376541ms)
+✔ history browsing requires explicit paging and cannot prefetch the whole sparse catalog (2.027833ms)
+✔ discovery, replay and history use shared public files only, with lazy catalog loading and live moderation (32.450375ms)
+10k model: 104 queues, 55 cursors / 2552 bytes, 5227 KiB public artifacts, 3375 ms compile + playback model
+✔ shared positions survive append, recent publication and later high admission (7.678708ms)
+✔ prefetch, abandoned filters, a forged origin and a gap never mark unseen videos (21.540333ms)
+✔ 10k videos: source AND topic OR, multi-layer playback and filter changes use compact cursors (3376.149667ms)
+✔ maximum link/text lengths fit metadata artifacts and old chunk addressing remains readable (3.063ms)
+✔ latest catalog includes later high locations and detects views from that queue (3.3305ms)
+✔ disabled entries bypass only proven prefixes; active queues can grow after caught up (0.423917ms)
+✔ history is bounded and merges with MAX; retirement only loses suppression proof (5.398125ms)
+✔ failed page downloads roll back scan state and preserve unseen candidates for retry (2.218ms)
+✔ Recent uses a seven-day publication window; expired batches still prove past handling (0.326833ms)
+✔ idle sync gate avoids polling D1 and backs off errors while retaining dirty local progress (1.916917ms)
+✔ public snapshot reads, including requests carrying a session cookie, cannot touch D1 (12.504833ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3584.912625

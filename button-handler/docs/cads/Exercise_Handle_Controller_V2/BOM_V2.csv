@@ -1,0 +1,15 @@
+Item,Quantity,Print/Buy,Nominal specification,Fit verification
+Front shell,1,Print,132mm tall 2.6mm wall,Print STL
+Rear shell,1,Print,132mm tall 2.6mm wall,Print STL
+Finger paddle 11mm,3,Print,11x11mm visible face 14mm retaining flange,Print one and test travel
+Top thumb switch,1,Buy,12mm nominal momentary panel mount,Measure barrel and nut
+Finger momentary switches,3,Buy,Actual switch under paddle required,Measure actuation travel and PCB position
+ESP-01S,1,User-owned,15x8x25mm placeholder envelope,Measure connector and antenna
+PCF8574 carrier board,1,User-owned,18x4x20mm placeholder only,Real module may be larger
+1S 3.7V protected LiPo,1,Buy or user-owned,24x7x45mm placeholder maximum,Measure battery pouch and protection
+3.3V regulator,1,Required,14x8x7mm placeholder with Wi-Fi peak margin,Select and measure board
+1S LiPo charger,0 or 1,Optional future,25x4x13mm placeholder,Select battery-appropriate charging current
+Status LED,0 or 1,Optional,3mm nominal light hole,Determine real LED wiring
+Power switch,1,Required for battery build,Slot nominal 9x4.4mm,Confirm exact hardware
+Wrist strap,1,Buy,Soft loop for handheld exercise,Test lug
+M2 fasteners,4,Buy,Nominal M2 screws,Confirm length and boss fit

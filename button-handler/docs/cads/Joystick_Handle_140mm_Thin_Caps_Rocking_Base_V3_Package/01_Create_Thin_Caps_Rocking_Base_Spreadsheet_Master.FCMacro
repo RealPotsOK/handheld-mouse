@@ -1,0 +1,928 @@
+# -*- coding: utf-8 -*-
+# 140 mm high / front finger zone flatter / 43-44 mm middle / left-right no holes
+"""Create 140 mm LEFT/RIGHT spreadsheet-MASTER handle with rounded 70 mm base in FreeCAD 1.1.3.
+
+RUN IN THE FREECAD PYTHON CONSOLE on macOS:
+ exec(open('/path/to/01_Create_Rounded_Top_Spreadsheet_Master.FCMacro', encoding='utf-8').read())
+
+Starts from the REFined control points embedded in this macro. Existing source
+documents are left unchanged; this macro always creates a NEW refined template.
+Creates a NEW document with 3 native FreeCAD sheets FIRST, then reads those
+cells back to draw 31 B-spline sketches, up to 26 cavity sketches, outer/inner lofts,
+and two clean LEFT/RIGHT shells. No bosses, no screws, no openings.
+Edit spreadsheet values, run the supplied REBUILD macro, save the FCStd.
+
+Save path defaults to ~/Downloads/Joystick_Handle_140mm_Thin_Caps_Rocking_Base_V3_Spreadsheet_Master.FCStd
+Auto-adds a numeric suffix if already present. Does not touch source document.
+"""
+import os, math, json, zlib, base64
+import FreeCAD as App
+import FreeCADGui as Gui
+import Part
+import Sketcher
+
+OUTPUT_DIR = os.path.expanduser('~/Downloads')
+FILE_STEM = 'Joystick_Handle_140mm_Thin_Caps_Rocking_Base_V3_Spreadsheet_Master'
+# AUTO uses an existing HandlePoints spreadsheet first, then current Sketcher curves.
+SOURCE_MODE = 'EMBEDDED'  # 'AUTO', 'SKETCHES', or 'SHEET'
+WALL_MM = 2.0
+SEAM_Y = 0.0
+CAVITY_MIN_Z = 5.4
+CAVITY_MAX_Z = 132.4491412954766
+# Roof guard: inner cavity cannot reach the narrow upper tip.
+MAX_CAVITY_Z = 132.5
+MAX_OUTSIDE_VOLUME_MM3 = 0.05
+
+# Baseline front-edge displacement (mm) read from the user's red silhouette.
+# Negative X is the FORWARD direction. Changes are concentrated on front poles.
+# These deltas are relative to the original reference so previous user edits
+# are retained; the rear outline and the beak's point remain in place.
+FRONT_X_BASE = {29:-22,36:-19,45:-18,55:-17,65:-18,73:-20,
+                80:-18,87:-16,94:-22,101:-27,111:-30,121:-32,
+                132:-35,140:-40,147:-51,155:-65,161:-75}
+FRONT_X_TARGET = {29:-21,36:-18,45:-15.5,55:-15,65:-15,73:-16,
+                  80:-18.5,87:-23,94:-30,101:-32,111:-34,121:-35,
+                  132:-35.5,140:-36,147:-36.5,155:-42,161:-69}
+PROFILE_PRESET = 'thin_caps_spherical_rocker_v3'
+
+
+REF_B85 = (
+    'c-rip>y9khah>0VzjX?G$G)o`!aw}eFbIPhNCQb6nH)i)1i!o27un=w<Wx!3S?NA7AWD?To^v{HJ1#3?#fpFb%^!dG-OoS%^!q>l'
+    '=CA+9zyJBa{N}HJlYaA8zxm_e|M2tg{!ahpzy0^^=f6$-_@_Vo__sg){<r`7+kgDWk3abFlRy3HC;#@#PyX=J&;QGR$N&D<U;X4y'
+    'zxv6){pu(GqMu~_<ZpiX+dus9gZ@j=fBB~${_x{ZfAiz-KK|L?|Nf_+|H$9G=X|T9%+y=5Ri=%5UN`Idk1O?BSDpQC{bqC6T4jvd'
+    'X7Bx8%B{4us--?gnq|~`&9~fJ&S~VKAGg}>E!}Eatysx@Et_TCd)1Fhv)M*XvoFi{F?9<oSuR~aEiIS(9Jf__E?L)0)<@6x)o%I~'
+    'xy)8ZYHN;i&#ByUTWRs@%b2C=N9#7{;@<VsTvpZ-_S<Z8W&P3FT3U9`dZIq_Xi0x_q@f4W#cwU?=~gOrS?PKaweW7*s=21p6Msri'
+    'WU1CPYOiT^Yx>c+m7%|G`tSOaeckmMZZ!`*j{a5an7WBkZ~mW`>CRG4`ipbkmR_n}R$C?2S?`uiKPszF-B+D?t-EEr<u&y=R_>;M'
+    'Q0`{wmQrbLw%&B_O+OhoJ%y!gt*6|x{$8oKq&wGB_qnG2{N410^lrL-T2d>$&AT;y$6i`Wy_7oY96B8T_|O0F^N;`Z4?q6y$De=v'
+    'fm5OvcItnOgZI-v{P5e~{q)bj|CwL3e)E6+YHvLGvGL?{#-lT{!oT|0n^U>zyQEe-AI3}{!frY&Ix|(DudmeFz35K6OlFi?b1QA+'
+    'ds#OfM_E#Bwp!KEx!0*5t!dS)w^nrK?rq+t4p`Dh%r<(`k94kd&~;)`)_Ittmix*&46CgstH_uYW|40?1WksnGg5oeQI_TNJFLoj'
+    'bIVHyUZ$_(gI((Ux00tUWyl74D<!SbWWYMNrO9||mq!@<HvOSGZnpGCWp*+IJ(H|Lx4OpE6Ezz$J6UTVx14lAS#&cQ*K(^^GiP@*'
+    'GCnRibs`fNl#A%PQyh}%wqzT+SZ>X&LY9xi>UvqF>;K74bni`;B-_&6Re2xNjmmswZ?Xt|i!KAJ{Z^BWB75qlcZ~_iSoteUUq^qj'
+    '=y&yU>oQNdvN3zbA=!}a$Yk_*dPAm{WmB(Nze4Upo=WaO=Y7>%oBD+_%OY`6Uu#YF*qZE=H5EC{wEtKBdShyeM0%4tpvz1iT;H_a'
+    '^zC#+^_Kap$?kG=`Y$@M)AH!0mVB4v&UxtL@d;%stKXZ+baY}AEaYDkXWK)OE+9+M0o8G+_i6g|qjFlNg2&Qf$SLVS%0bJW=;JOT'
+    'Bt99Rtz$eCaT0c73JgOYp9s};f@LQ%FvSh|^C@Fe%+rt7Z8TGu)rlE0WLbsGd^Db9>crK&Fch6N{eF3T*~S`Jg@=z+^o#Hf8LN<?'
+    'Odd{wbm+&{-B79#jP<`u=BHCC!>^`yl8m^b|0_!&<P+j^Z3<Y5!1`ymA_JK+a9M%glLrf(XPLbGhvg){q8Fu5q(Ey5hf59)vq-nG'
+    'vO;LZT;*15rd#8eE?KHPgnXO6oFb(DVQz9_vUB~ZHE*OFvJ{2YG!*+vnhHgF+NEeGv%V{9xb@=yRo_T=Z(nOo<*_xDQ`Ur!3ID3!'
+    '$(rzwOBqMy!^oKQ{}q#_d}T?axiRTHD?dp^HdeD?OghFZReh9hvVeJ4)}Vw!CqRaWmB{zWn3Uoz+<h@+fjMJLG6)^IuD?B$OBOe#'
+    'g`?MRlmAxGa%0lb$z6X<PFHckjcE<SngUeU;nklicH@3p@wmB&Lp6D{QbJmd^h-yfDhOo4gyN1)xPpL^rd!A6WFk0?N-n0jpd-xh'
+    '($5nXJ*$4CccZH*2OdMeYhe?*N&PNmg}NV4&lD>&5ni{@F#z4YqL*$_ff{R(<(T|RZAu0ew!8cgnU^UrD99=<Wq%opG0EeVvIOP4'
+    'Q%R`}{dVOIYbu1u{4hejLWLIP1qz{hEM<*Gbk{FeSQ<);t0GZJo)4OWm(m4A9i<alKa#W1o0^k6vB;eCwUyy2=~cE*Li@GmR3DpD'
+    'J!MWxE}}V&uQ#WPGZX|-PA|mMjD+I`SWrr&|53akI4SRHN`rJ7J!R78(y>*pJ*%I*h2y;I*y>0Lb|?+fPnEIXIUWT!t#hDoGG(q~'
+    '+!PD)${Z49iuzqjI3~_fM^^qj$%<uSUBM~o@XJ1hc&gGYnZDe;%({2w_%aun7`HEb7#Ogkz;qKcnTrxQd2eNkwwYMwCuMQJ`qB-f'
+    'md~gdm?9qGN=ckwTu4xF1WYt!JDCHoP$c6d-Bh|HKQR><aVyH<vckdyiYP(T8<G{t<`gO9?&VSDly{j5U^>aV-c&{?^aq}Cv@-!Y'
+    '3ROdY2H;fnBCtpSPi1#<0iM?>Ih=A@O5zl)!Lf~R);t$iUf3`?eKWnMq;M%;RY>)8r-VRawi09gMmIVKt@?!edop4fUArkMFADg&'
+    'HQme?Bd7M*oZ2aKk`pW6JJ-uP+ybG-u@z<kRxG*JCL|#MO{SH+5+PWe1gn*}2}<MFKwLsty^<U0j~SJSsxy};D#*+0^H7PHQ?{g!'
+    'zxepdL39}Kzrr=j>19*7-<7-Q=*syja>z;R0NgpGSU{6i*9joFuc7m<kSS!XR8EHne5I3>z}s@JGK?`CUrik=fp2-+v>b9xj7KQ7'
+    '$ntf(Whtf~2?8m<QiQTay`spw$${v|5}X@<sw!d$lz~Y=OS&%%QEx|=lFKQCO8rRDZ;&L)1u5}L)iIaSXE_@^vF?fxEH?tARGO%7'
+    'E(6>Ema<qm3z@x6zOJZKukVpIdltZIR3hY9gkj}uWpzX@4|QA*hp~WzvP5}2`5Wb}Q+cPNn+!@1B#TU>q@@#xWv`9o6&qL9QIx35'
+    'UWdG={<~bDKKimR22cI5LG^P6)o<;~O=#*o_pUhNiIP4sB`jHjLIB^HG{Zl(PM5s5>?3UefILv(SO$=A_4?q2xFsu)#R!9d)s-1e'
+    'a5-++55KI23I%nyMQSJO(n+`j5%lL3qXgXr1LR_RCy$y+`kJg;Nld*D&aQm6&VzCr8H@+FMUo}E9SSBgo4WuGUS1ER7^ti)=|}Tc'
+    'an_XClyhYn!XlZQN}Ob~N;k=os0&irOVm!3jCKrk5_N~bjLccd1J+n{7Xo2|ah1?Cy#S)rTz4k)!oy>rvTW)y%B$pbl>2$0#8?v<'
+    'pF%eFsT@}Ks8o0f=qw6;%8`{>D^HvtG2)#<x-3F~O7Bj$!Ee&LQM&A920>g!5}9X~5qsFzQ!1};gC#>(LS6-iWRMD-N|5!-c^W0H'
+    'dTf2xeDe}U0VgZZ|6=nQkIiSCG9Sx+MitBTu7E4^%Z+K=Ko&|&^vRkH%!DXe^^GWl=^!ZU)3@QgD5Vl=(D#rj$W0QD<iK%?6xS9}'
+    'iwcH5*V0E-n%=Rm$tN`(T-l3$EhRvi?ZUMV;JS`Gb+ra?Y&wc^rb6#>`@#<jhcZT4fQ<Ss$0<yuAY;S}!vX|)6tFnm6r4xvSfN76'
+    '#C^+@Okqq1O%JF**U9?w+Kf<8BazjXOe)(jLcIc|RLXkf-zhU-gu;Caom4uDj^=%FS6RuC5>@?FagQk32)CZG>b>!{gr9IxohpEw'
+    '4`w2}lwpu7R^k)qUD@iCA@ks*d|t0tkT3k_p|_Yldo-D9k&8-wP#dLuS*Tfc;=OJ*=>a^JQm0oEC>KG_=T-eQ<d~=|WksdoH5dg%'
+    'KAAoQb$gjFC4Aky0-=zpQsS>Qr}@~N<~eiHDb=~tVVG1?l*N9zImrSF*|q$r04WiKj4yGd2i~p%6(~{YE6Z&v5uAASEeX`=m;LCF'
+    'H1Zl?mJqtqcjA}MX_tjfz_ju!z>_Uq;9eBe<YXslJFOx8Mfx9$#9jwmsLYESGK<s{ni@w}kw>Yba((h3g(BIdZbLs(s;Kl6e=HNr'
+    'GFDP8Qc{_;&MMgc-gWwDCshFs0VX%YCHuw3^vnfd(x}(>$zR2vD`qMp4@%_<HmT@`)eHUj_e%9l8IhhlDP@}SNb-pk^JMt4_e`N5'
+    'bVk0s^lk_{tLwf7)s&_u*5BN^WajWsr+Zb$XLQMAZllm&6K>L<%2YrS>30Lo^p9w$%ugVy3yvvWb3+vF(sO&W4j|+m0>xPQ9||D#'
+    'qga#2Y=fAl+>>-whNw@h*d&lROb6g=?P)!>r**D0t}oqbn;69?5|r;?Pl^!oy~58FcgbC-yV9q@#nYGozTf2WjM90ha7#Kvk_e0z'
+    'zG=W>Z%}oiSw4HC-bPjTW^_vB@u~O;{5Z-|+>wv(1*FA~)@_ljbrOGS^0FqKA*1svNK$nGs+TsvMM69alU0`QA#7o&X~?s7-NwE3'
+    'n-WA>uY9l$zV4L*$gJ48lCR7;^-Pk4isC)}Q2g|u>73{Uc}+}*?LHbXMPXS7UbjFgdFUpTO3^W@TffZ{C~Dh0lWbd2dh*m+Zx0jm'
+    'FH2ZU!&?XxuH`lAeN9@sgbk&o{)+VGd2A~(RGs(XuQ^fj*7+b*`$Lm$HY%ZXx{RW|ek99LYK?OuS@l4dJu{XCD=8$~^8|F!L?f7%'
+    'Aq(7!p=l`e>HX`al`jrX`7!4qpW{4K{B2S?Av8@bw|qTv5`>VWGeL0rvO3)TuERYzJ7sLJzSF(YiL6Q*yy7em*~$MXr78#sH!Jl5'
+    '6U!+Jd{L?D`mBpCyMQwlC1o$*Eg`5o5Q1|thb(pBNB~$e7=^LH`R-hi(z~FJLWNGY;+5iuQbL`3f{;K2k)#r^6l@eX;0TbR>PM8r'
+    '3VZ{loJtlI1{z>(dRa?P)^*5;Smd&avWY_F%J&YwQktN=s2G?lgVhwc7BzevUdF!Yohp0)Er~?fmkw+4-`fcpg}iamL7teLz`qhZ'
+    '<&EIUHdc0Kh5!)tOPX!8y2|i6fVT+rA3avcM@;kT3L%<0eg}L`H!#xj;pwI~C9tqUy+=Qi4;tVreIMlxO$IZJ+DY3iOi@!7r6fbK'
+    'b9e;H7!sd#VX$9pPLEj-`5X&Ex$L55Ca<`N`fYv(bJDS<K;0<-EO%K+{!s7SXy+<QEssw6d@FI}2`h~vv3}GXAZG{%^hpeJ(kIo?'
+    'OY~?P;i)K<&<ECs=O=^k1OTF3OT?or2pvGjqEm6wK`EW+R2yUf@EJK%rh-9dMX6rXx$}|<jbbB_9FD=^YbZJm8u~?dIdtT84~kC1'
+    'T|?U%vW;@0LWKSvM@jEpxvMuvO~FtGRUz>>T|;i0uBYBmBFiNGqra29k*jR6n0L-9U9vR^qr(VJaE_FPkyO!tBKy-<?s));gvI1&'
+    '6r2)V5ydeDc_GB<!AU7Kb#lUXX<IF1(wSR?F?s-QJ4!Msa1+v$DZ1?>C?t)V_g0&b?PT4R-j8CUkZbYi)RjAsp+jX!%lqDX^PQ5W'
+    'Ui9>0@>iPEV;V$0M}uhaYXm9u-1-ng6W_<2sBO`)RMzgC1V^<>#AxN|yDrc5baZrZWo|ShGuEUJlRR(hREl7Q$<smQqYY?+=@sad'
+    'EB;pDV{}?IWlLw|BJ~k<P_tLmy;-UgHR!o^M@~Z7rWA-|%q!{&MEdhO**Y4!*-UH_3R8lDg;9T}9PBIt{U?F>;oLh9L<Ti!VRuB4'
+    'NhC7jT!P@E*G?9vKSi&K@`X%Ye{aYW@MaXvR(BA2pWdm-RIMj9e1XGBr$+x#CppXIQ)6H025WFAX)Vy3^gN3@O}aB`P9V7MtSOl`'
+    'H!lNe-gKspxV+|*^(J)fE$(!vjHHd#%kFu2z21}OK?lrjXX$+<I#Nksb2$qUK&yO|B-#m4CEb(<kqeK!+zjC*7O$`?G3YvnUu;c}'
+    'X%P7w4Wc`JG6S{+iD8s}7i%ISWcnYIrjZ9Hr7udVD&?fPyl@UzKmkMtEGcZj5x~=}H827`E}clBh(_s%+{?U{K7<YB8|6*)rTsL>'
+    'o`el_IbmNN0fj$$zzS|U^SVf)?|7%fLxj;mrv@OOPS46HCRZ#EST)G&Ds_kizm{74B(KxoYR=8&0*VaX^rteoK%PHwhxab1Asg`O'
+    'dIBtMMR?~W%3-7lcD#>HPf72Gs=Q)GrXxnJ&nt!sP9rH4;b}&t1(2sRc4?A%P*7G^@DE#Nm*i*^c9uL+r|M5;*Se?EI^%Uq_PVor'
+    '^$HaYx#z8K*1@YXIfJX`3|?~J;k6t6T5Jba)}U!dnxl8(E$s^1iq5b*3Gc2g#Z2YiddvE)bh&An(?X}Zv*gvk*q$EqAo4jL1Vm#>'
+    'q9Az~p*H@1N%rbX$zJ}iWbeO{z5mdh9`hjbIUWSx5XO`aE_mJg`W}Vys@x84j_hf8IW?0e$WuWwRvt(5|3>;WDGbX83jF#=fcI2%'
+    '(txr05vQ-h;~{~a!+GZ=DKc^TtTrgig+xWk-h?^UAnXu{^w%k;84Lm05RpjtlWBg*m&z~;iQS~kO-ZmopukEBvjwThq7!9(NP*3}'
+    'PC6o7V|ZTYQy-+M%Gw}h58|Uvwa<vi8JHLB<ewL~y*kTi5O!!?`Ot{cv7}Qwl_Ppj*GcUIw*8VZd1<ETsg&()bPbGD`I=rP%-HHB'
+    'aUo;a6N5Gxm4f7+V8Y1naD<($0V`(Ewbpxsz(MOl82}~MO4ynnVmcja&_Q+cr4L2;FU}9jozPdDMz8<4ob#{9O3#>5Z6W*CP1y22'
+    '6u-;(q{@-f7x!@UV-7?<$AK7BYZ(~Q8|!$W@g0l_`Y7~bMWGLFX~w;KzNQEzIHgyktf#}ogE2{$5Uz_*g#4Zk?ex>cP{55845|Y}'
+    'X|LEB<mUuqDGP&njFGKYI{rqfi&B)6`{0A>kLi@@S1dOktkmI-(~P<gV-TEXr)W35+ASQX{6?-<8H*#J#Oa16yPW4yyxL8tlu8^W'
+    '6bKiS@e(CmbZtnsbz8H;41&knFivGcL=@#ov=9c9SvtQPl_Eo>$nYkbZ8;nDe#knDfvmC-3<Z7$#8p~i(>c6lD077ZBun#HL5fTK'
+    '$oLIs)S8fAk=>EO!hotiOG0nTOa4$LHqIg3dgv!qLYW+qOOm_FU{cuymf~|*86MamHE7<j)t8f@JCV6D^rDxlq#S~ml2QSxFJ`>v'
+    '$DD|KjuSCyfdd0R>JX)V4^D(&zVL|NtT2x<Z8#D1J7p-!mh=NY;P44QWf@g@`RLwZk`sXOB8Lt-@T!B+-{|m@_0N>$7b-1OnRS}='
+    '=YTtv(T+6W)Ky&k98k|88u>fu1q=1SGbz<8KG266<G%4~@W+{!3x|6!2qAAzOab1|iv?C>4kPKBZI;u#qpJL?l(}_<l>R{4#!%q)'
+    '-WP=U;eixBkRBOEVCy7|8SXjR8C-_}K|`@e7g_Xsk`o8%D!^^0Z%rzu0}NvxdiUJyhBR|Qqt_oKc*t(xeCVbbbm{bTmGLSYrb(4x'
+    'f@7&psndJl781N<*@Tia<<6v~@*zIl>FF(@i0TC)(#?b>SZWM+(j9c#Aa97aJJTN|jf&E_=~qljGNcP%Y)p?C5&0Y=!b$Wnhnq0$'
+    'B7Oc2#-wCw(0E<)tv(f#IarB7CM9387MdFHSCrVmNrk2@lQU=JC`FS;V>Uo}zYfS;00vJk<fsRUof5T9@3(q8XKNiXkGGsiS{SNr'
+    'P|9netwQ-vArfdq&NC<*(wI`{lj&Gt;1m*r)sIR6Q@HR!38#!LO^#7*UJ4TeVeY}h4!t8{BqZJH#-o!hbEBn{=`bz2M@)<~%7*$H'
+    'Yip_MfNnihICI|dA;>ag0pZs+Ub}rvu;@it*~)BG1Yu=Vs-RmDKv8s<k5VblWH+C*Duf~h1}w%$N1#6dg2r-ko=l}VofcX?EQ@WJ'
+    'M95RmLUNfPFm+&<4L1}YFLw63@>*G@o-y<8^&=)0_&f{`Zgjxeoy$1jd=1K%Uu;m1DG~V`B?96;j1UeV&htA^jOcGtJB1y?fHfbd'
+    '%E<I~<)^K{;&z|}d35>+g;GA|q8of`eJ`9o^odGlryS8Knam3?SzZ_{H@y2`jDiu+Mk`U@6w)+>0s@axe};o7Mqu6o8%o+H*2FL?'
+    'yr1PfJNfRyz^Pm{gMLnSogMNYR8vyEjqF<R_!%Fs{7=R+DX=$Cd-M9VLHS_rvCCc^?K6gDOq1l{^XYmC0xyZIE-_i|yq*I0P`Rf}'
+    'DSPcqR^J(WZ<JQLZR3l~F;efWc!%z0Q{^hiVqwHCk1+b>$}zF}ZBh#xQD~B%VY<ZWs(J+mNlNJ+1S-<QfoqsDA}CxGLY>sAkkg%k'
+    'NAk&!1|*PD=&+MV`c&3TK(Ofrr?O3D!77x45?YkueQ|}{9<w3r92<gOx89QcA|+&<-LFsc7W_9RWg+4veH+-!@N+0P*&NK*O(2qw'
+    'Lr?)=E*smDE6h}`I>URy6blv}<zMQ{26w#ra4sALY62uoPyri_kkT;)PECTZN}YhRU-!-zJ%6l*L3M?VI-$*$k6N@2G8}4VRVS?-'
+    '>dx@;jO<d;1X3KNR=HiO_4Ok?<0<LnC<S!<FNE(5B?eQW1rU2_N>OYVHUsBa#k1?AI+e%AgA0`x<|X0$>57|_1e5ih_5p;zzDY^6'
+    '>6LfxgM_L<;?e2Xvp_7T2+@5CQLxSDks700Jha|zZ|3Dk;Oc}QOI?v07?!pH4(7lZUUYWt@=+?jR{|*Ne<`KvXhEbmI&b>F^J5ek'
+    'rGz%QhL>P@e|&z1>6JKsaedq#lOgOJ8G_HM_W~4=-<D(f4s(LuYNUV6(Pq-XS>udLq)G#FcAp&VD2<T4Cyu32tfMK2e`j!mc4wKc'
+    'S_06PJwchKrd_ZXnoSLcj&r|-oR_>|MsR{@9v!0Y0v}x$oZv2SO=aN7QxXBE0s0q&L8L;NT^=459K<Xz6g1XCw=<DCWhO_ePN?OL'
+    'u&sM!(1OXw^)X%usoRxCX!AK|P4}RO7IY{b4lSI}g}MUQ%1B>0h@r1ULxX`Y2lhr?krtQk6i%*BQZTp$LkK5Hi)heu;Bk1@9=~KJ'
+    '^roq%46@^GypV=fCXT1>Gwl%d8Y&L1lwk}U!muh-@}MW8^q_|+Xs;}i0bGH;7f8`{EEMbYF9x5`tU);Dqn6JMy&NL7SH?M%>dh}M'
+    'K-gm@gxN`3k{hiMrSZP)dlbiIO9qdN0VjP1>d-Lo=urSdIP|r8;TtcFK7@~IINfeg79!O!r$E=t!~#rlM&M+eE)fB>Il)OC+r&aA'
+    't)=^`fWmANHG<|QK>#WRL4!$r(b<GEib4c!BQKIMD-RELC9m0MiW!_Erua6oBFkQ;AlNHyMXv!a+N67v0Y0UEC=<yVFaYJ%LQ|WW'
+    'ROcL;LG`jNnhd^-B9=j$@NvLIG$DXuo*S%3l45!WY=9i)VbEK2OVj|J&MMbHZ-C?9Al(g@TUk&)=pYdmHW8vi1%~3GR|9?Y4-?hV'
+    'poU2TZWQzAI?)60aa}ixN;#O0GFnmHM|Jyxh)&*v=95dX0F4xzm#5a%M|BHa%Pd6ex$GBP(_<!tm6Id4&RnK7DfcQw(Y`~Tw<!C#'
+    '_>S&E7KAmK(8NG-1AcY!HWH0Qs=|yJK+~hYLBYUz10an;QYWKaXbdH2uF0uCI=V1DXy!Mj#|IyEFag(>kHvZ!T7PAD;f_uLae;va'
+    'AMl`}P2+Uq*l=X%_|q|&ZakA24rccdDJk1b(9%Vn%|7fytY}dCofIK-XXIjxzUwe52c>IGxk1*0Q8>+}cANp$Lsv>B@7gAieS5zt'
+    '{WKqQ>I6WSl28(dB!q%(<$;Jh+1tB5H#y1v7Ca?o!O)xw4P!+a#Y`xzuo+OzkoD-Pn@g}D>r&A0l9|IFf)Vdy#LZ1bCQyK2nf`Ql'
+    'QyIWRB?N<_$#k_McYlga_y`v;lG({^IUmFOVsfOUzy%LT0{G?j^q2`@^`t$aLZEY-C$rYyL;Gt{SzsuW1EGJr5*&~=J1q|vzNLB#'
+    '+5%%(R4NkE9Jjtr2Ess4D&oxVMB@V5zaj+HT)sSG?{sFUh(j<?+V7)N!YgySUYy_$tyjdl8ah4H#K__{3`J!kF&RRsF=yv95>d<6'
+    '?_aAznrPI#wh_CH$00jlfOoh#A={%Hfezsk5juU7ur&G03+`0&$^l|42wuQ6M-D7Adc~}&QaGiXh~zb|vQN)oJs4H6FEk+G`RYMz'
+    '(#3{mzL2Bx2GMf0u}Y6iE{Xz!F}$Q?bTm54MhV-PK|*(onHU-Y(?ud0g&3dcpy(@esyF8~!5&eB&;3LE%Q!-nCY~Z9<^*dBN**3('
+    'wauKMi5MXlZl3IkxJl-%Z=uim)n$msOb9!x2m#hm8ms^z5K_Jav1lUlLF;%q4F%iDG$?hjmFRRj{MD=B$&nOdI1Ti|Y^^*bP)8;='
+    'i9z0$btY?pi;!tkxgeP7EE-^%5AE3=-+02yn<O!0d#iZQhEa==%m-WPIWn%INCAz}J3E6o0EM73j^La%ooZ@uFm(~H@ZmYSEa0iZ'
+    'jIf(n^>H8{XP<K;d@huMswL)H+ZM5!0sEMDP`s|*0G*5i(pj(D6l)tGcSyj?)q-rBFE{vcbc_M|p704cg4`e_Ey5;hn~Sj*A6X_l'
+    ')}?PQV+T(PaVEHq8AcytQ07Lq+1NDKQ-g`sk>RWIWvD1YB~o62sW^K?FMtZ@*hGwQ2YUO+>1FzMW7B5Iyo63NH0q|!vLFR2&z&?J'
+    'zq%Chm=0klB_Z^(D#8evS#G3xzC+7NUr&yj)C6`z_X;_BkO{D^v(Ts#F%0FoNk;tv|2OG@nv$vtHm?-Ol?o9VnCJ2GuM@%>Gz;p}'
+    'p4qz^1Yv_=TN*F6k+?GrNFhk!^{%)!$$N}I<G9PGST~_kMwVq|%rMa;vbFs0(7wtfa*2usv}h%Si*mM;M=NwRJ)!=(({}Sj+$7QI'
+    'fxBm08E-T~8dJa<eZDY0$!NKbGM#`8cTI$G>vjp}Cb&Er=x{LS*S9hrP=>6Nju={iU>D`Nz)F;8p*{e!=oCN@MAxai{1HV3f2r~k'
+    'w59Zr`sWJ?C_ojFjrn-gW1QKF=knAM$zJGyP$V%|6Z&f?B9cH;s#j3Ixr|}))~+FlR3Mb3>@$iTLC-HXr^j>%8z;>PP6$F#h`y5O'
+    'eg}3DljW&wnhS{Rz%H8f`r+~vFq2C}xSnvq1t)mbUhQ*_Ul8oouR#3}fdlXXE#ZlhPMP}s^7%<-$**hP!NpBaGNfjZ_2lzqM7Cfu'
+    'F@y_m$Z=PvMJz<k2&vM<OiDK}YHxhOLoKcm)R3iM6c{@skAyzRK!k!n9jNhf(3#_=X0hZjs9H8y4vG#KCXvHcF$VO}?A=@3M{~Mw'
+    '@jyoz6ahRGg-CoqNZpR#V6WTQrppoVG8ACY8QS=z1VKhF3GbWipZ=RSNMJ>{D4BkFb6PJ=fW~hp80uO$28MvWwvNcFa#^?$2Kk)M'
+    '9Mvo@zxy~bcIxC~T5z`UDyG{OH5^(G(2)R6b)!o%eB8e}E<L6~*gR=SZ~(|&hI4!E>!}ck6v0qvaJ8U!P1s~BZQ_N_kZ|!8J^<?D'
+    'jp2mmygi60NLSUesaBE5F#S#Y#FZVHo`$PKBMZN)KZW*6K`d5>q%rO}od#PI=L@|qHwPqrpd>WNGcqNe&x&#u>W_dmdPR#Ca6{ig'
+    'IT<W)loY^exCL2NabXE#Mgt-mZCagd<(QQ!{qO`bRXVfCmUTaS%D-Tx3<S<~K$HHVek+sFU>)KoqpQ{1$rYVEY?=IPa2Q>eX2L0_'
+    'b~1fR1IutC(?EM=z$;xoDZk)SF`hxUPOhn7%)BGrEB#c)!rYiE0^xj-YHmvkN<>cPwe+i2+lWkhTi`PAq`68i6clRc^cRxrE0IG|'
+    'mQemVVenV)JSzkn<SnR`^{X|LAJZUgoirwRS@JO3D6ziE*Vo8F!UTC#@pVX)PSJa0Od3&d2s`L>-RLhn`(#$;3fdi&eEm(T<oeDs'
+    'BJ8lEfJ)_i0OrRwdI%wAAh0ti3_1tUPrA-$cY$Ib_sCx2HBi6tBV|AcA_>u<VA8WsfIzI9aHR{wSLW(u4Q7^?92k|jZv)#LT(rC#'
+    '5V<}qDVIz36cmhgK}2j_Z*tOJcFU)yDHnno3lr#uCJ|tf0maJb1k@?yGpLEn&A>G$7EhOvff&``=z4{wLXD6K<mLRTidqvTY+?d~'
+    '6rK|sp$hdB$Yq%rUg;0f6GsND*e3t!bO{+R(5B&P==yDSL@KeAe;_Y8)`D)*ot6&+-x#1tGRN%x2rdSbERA0Yd0&><tM?O-Lel&B'
+    'V$tNsWQdYZn-duf{r2yqOR3{dumJuGWl&HkcLWMJwaTu2F$AS6xLo9KlZjhewE7XugyO_DPmYwjBhiL4gmsOqb-ANdH~h5lbA49K'
+    'RUrkXAJ}T09PkeJ(i0wGazwA-#=_hq5ky<Xi9>f7&{^rB&KL3_5Oms&LLexFT63X<Oi5sVXj>F-<ZV28K*(~**>QK$>)e$1n%Bqf'
+    'q_GSKVx~U!tGx2&vgqDYo}5EvjC6o9Rc_S2(Y4f%Wa7yOtYC(b=q&`22XaIZ?2*UwHhFT*OKOtI^(^V~x}pt6z%Gq#6o%d#TP~bq'
+    '%#R@6dPs!fwF$N5$#M^<Q8ciKJh!fwS_$$!ZBjTeuJkX(%=w|DmTAMoxuu-$^0^L>;mk89$(n@m|6b?yfAX^*fB*BNO*8!AkN@~#'
+    'M^upTmebJPAWP6c`>?2Q6-g@k_mqiUepCN&w`=BKe)#ck|L$i$^wExY*UI5qVCV`1e7I8TFV}(&Q~<k`5`+2d$|tX6hbzIYb|MjD'
+    'Ilo-Vb2Yk<G8U4qcH&ZHcPW%1p+^V?=zn!0cMsKEn}*_tlX=?s{H5ydQjO6DAP>_GRF8kTl;^I+h=g!QhmWv*@=|SgDVc@q_S0gm'
+    'aC>)`BKorzqf-4q{_^ve>c3nHu~Sk!Pb$55vbz+d2qF=}xCpG<=PxyWxzu9o2Y?N>A-d?hV_}GB0~nZ*U@5_gvp#>h6rTg`D7D8$'
+    'ud|GBE&M;T1`C8TKYyw9%cZ_4EdjW8z=E<z%ki<Gwl%gjpv>>Ii_e<y&R=|k6wBOb(c5Frtkn3ql2b70l?p-R6Bo<-iz$G6CdUdQ'
+    'P@2VKsNhM{N&hAzJaMs|&-e!E2(^0(6)@Gq>7X!}5&o$RjpTafHJ1IwXqC6VwR;-nh@IQ$w2<f!llB2=Ph70-F9r`q*+F7FMc4DY'
+    '|MSI?lZ-NvtTLW?;#w_U%e(lD5-7gAr1+m-;tep~8Bh@Zqau0YTK#Y>=BJTIEP&vhjeS%8UMWpwCilIObK+`ae>LVsU80el6d%*_'
+    'f4*8~3>)bvBU&;Jc;aevf3@av1lSoZ_Z}`LJA<W;hh{YU)M?y%5L9Oc?iSPyB>wkFfKmP<_eylK@}_U~+0Yz32$Ce|gqbp3Cfsd*'
+    'HDuKjVz2|pe<}~ydk|JqZPXwge4T%5`-|y|ZhGq^gmeZ^Ty5_{s5X)UqdMp+%4L7GMPm`6XJ(VpHaKy$oezP}%)pE>$;0f+{ymno'
+    'G4k0NSI|~F;fihNLr^q9ZO5|$l!HcmGLxmTKtxBSmJ?^+c0MG#Xugx*AeYI~_SZs<cGK-`$lTX6Z*k{D@cQKbYZJV4;>TaERnR}j'
+    '>&t!CW~Ux(=R#15YneI+P0+S?!{4Z8P!^$|%!p4ua~5YvfsHXRc=${yS>0bO3E07iWr)JXFJHV^eh4C{Z%{8KSp-q875p%42<Wo9'
+    'm=BKpa;<OWhVURdo)k#fTJ^&>ck!>>!OqT|Q??*Lv42a!yYItJhFL@3-%vmr<?|0~@ltFsAfyzq(ay$UJ*16<wNRR#yGwoZrIFot'
+    '(<u`}x#Sbiy0d!-3QCAvM`}Q^+y!$TFlucyD|Nie%T}Ks0}eVBt|LOV3p}-ZtNL_>k{XK8tnyn|ebzk;DK`r89eNo&nNec0$!<@w'
+    '35t7t=Lp_<)q8B>bH)?(FKQO4?+!MtC8*$qUKY|ZyDXkSkbF{N(HT-=#S3UJ-oVadxGZlbU<{<H%RW{@pFnP%K}Z+4-hF|$KETe4'
+    'K-xe+A3cD<GS*#Y;5MfthV*AkEZ({3`uog;iqP~OABs6BHMQ^paN5W}A$5~W`}}Fohs?w}#A0|PlWx}TV#zl+GKQ1j&FrK1dtPjx'
+    'uF#1`u?qqPA9i0&FbEjXy1P@=`W~Ua=|}?%>aeMya4#y)v(8}j&A0Y4SF%v+KJmu)FsLw3i9ia14oaQ--kD7#*co&eTKDe5iHq%F'
+    '5EL4)|5)3)(L4hTS}qwyL5QF~uKK)ta8#Ub#w-lmO0eh<riwdKSI%M2&{eS`U?y$>YNFS~D{X^atY&ME&i6>}^aQ)F@~Htxu^on`'
+    'Mqtu`e!)H`XU>7~8Q=HfyTdMf4Kso{sCvk|7#)Hf(xb&LVCT28fl2>9aq<GbDmU6$mX>dA+lLX#4m8jx=(F@!*S*TDBkG#2Sw!!<'
+    '`@X0H5TZR!oMUFbp2?6x-G;fjj%FS+Xe>3|LzB#%82QWAOg`a64yY>+)(6O2DCv^B2v?(PLO)?b4VlfZI!=2iHaDK6(Ia6WLO_`?'
+    '^ARwGI}8Q1trO2%L%}q$S8F20?R!(=<8BLXX{9nTJ1;v;u{@0XVn2B<jIAAT?qY;JbzcJWdU-QHL1+vxA>{)*E$2`wqh5d#C|%XX'
+    'nCh%2F1B+{#W!D)QbKnS@C&7o!~m3F69bO=lJl~hcaPjSv6+lVr>W4t46Z5P2J%h59ViLdzgiKu$H)zd131xiwb&MH0lCox^O+fZ'
+    '(?*i}<hAw~4UvEeBZaw<vBynN03gt_XO2GQ%iz}@Lo{89F&N);X=N+@{prs=fa;`4<{&s$dA<|k>@h-Pe<k~m5+l%PC5NoWn>UaF'
+    'sFClp_HS?9Kn<rDG1@}+pB`;(p>9sMh1!}Ew$fEEpv6uVQ$g(gOw97F*!-aG(BL^hM~t|Mslei^;<%IYpW-Ha4BSvngW_6!j^6g?'
+    '+LN$}1r;j!W%R4Qz#h2y2E5Fam~crCy-qY_k>8aC>j3svFFOJOxv?b~&FI1+gqe0W;FgGxsv-5g>K-_~^#xX_yk?{6$r4JcF0+R>'
+    ';BrKe7MhdQu6hFz&q3H>N6Ii)lFJc2`yL{AGH4a;6aF`EA;-)Q`d`Z~a6)GwSi%M;<si&uwNCg~i%D(8u1kg65Q|{V1)V4jHFKHt'
+    '%O1Bxh{ez_`$SwOac_6*;>r|k+21x$Sw8W&0ngPNJz>Oi*g}^>TPs68GnN#&5nSfwBA%;s-SY%0DH+<PGJe5xhH4ZWFTpxzB6UP='
+    'jJO~X$NV1CWBVj?z%=NS2ldID{ng%k-Vwp0FZVK@h@EBuxv{0bqtoj84tAMWi@;6UrP9vsBz1<6@;*V!95HwTFj<fyKJm`iu?sgS'
+    'J^ILaC>c;GF)DnO5nOa_uX^VZxG9u58%rR<$H+=-^B`j3EG<&FeRJ-;U>flpC1<Gii$NULydCh($NnB<8pl;H;Q;Yic!?wk6KuJK'
+    'URQMmR+s8t6TOA2PF}=#i*Z*3Z+iDJ@BJ+>kIi<7s&E68uNOts0Q_X+-mIkGjf7W?FTr;eLdjs3b>_=XLM+HDlp###lBlcH2<#o3'
+    'P$y=O;okb*yMrEj5?+~XtUYCrYsKau6+<e*9mesAfEvIcGtC2q3S4}du@T85S*-|W6xVM$aj_Yo7z^&3A)Lwb&=u(gjr|NLgrJ_5'
+    '+FM7wJO+aWeH+<wVw2^{!P&77lTGRs-8V{SuZFYo7z|c+<1qz;q60c80SyjB23*$K75P7ZDLY(hxoP0O+6ZWnnL0yshg^MFdFRNM'
+    '$7s;FNMq!@j>6PYK!Xh9vzo86wjzzUthPLE<1tmhsanVqDSOzH`Q$bh<0hoQ1y!SqUO)>ib~MlR>#5G!+{1A+H@sNF+6^4%`uw+!'
+    '4ZD?mX9O9y6)Pd*cRi_0QKgm9+Ewp5HtZ(9Uk3_qMy|18#wJ&mJfL-)_9pb!^&{_)*-tv|#kZgD3s_hJ>lu2j2$Pp}*=dU{yS0sT'
+    'be;CXg2M0$kmWCkxw1eioiObq#6ttc_gGY#lomR)=wI+JI{!7DI9o?B$C?lFU(zjo<K01?w}zNkLHWox`<}R%MTX#DK=EVTrMD5R'
+    ')|^1vro*3p(Lst>j-(4Ej!w&r8Lr^BMnf+J(QNLqop{<Bkp)92jhP=t$7c;#PA8i8fG~dRFNgK=9Jaaa4x<#P8|>3rg?!)4n<tyj'
+    'bD*ode6fDG*kZ<)b!)WTMuctT@69z`T#NgvFF7JArvNfw@d>rfY7w^SDF>R4$U2ukuW|}U+?Ix`2g=byrERgW&JH&A4LA`i=c``B'
+    'iUeO24LcB8VQ8%x8wrB%>;pyRgW<5NUc<2sw@^FGaFS3%@3C`&oM^ApH4LYnNqi1{xTOc8ZNkiRAfbD!$VEY9aZcR2DjXdtkw_`9'
+    '`wPugTRB2Ug$ii!I(teu`_8fr0n6U|#<GGR@R?f(z)g8G-A$jMEj7Gy->!xSqZWz=%sBDNV{?v8Zio&O3UY~0TgYfFQJ$0Yx$K4S'
+    'lPyRwT!7&Xo#)bHxj@ObIl9n!*bwArpSA}=qo4<j&@y?ubH(xqK_2B8G~MT#CoUGz7(7?muio#XxfneN*)?NI!za(yRVQf%fP``f'
+    '%br_;Zypg^q5;fQ4AOV~)reRhW3lXFaqJ635NPdr^vq>dU!%n?q1xKZ{O|f0iy?)VncPzps<FsrAB)JL<7ST4=dWb(N=&M-90JZo'
+    '9eeI1vjJ8ZhX=~$6Ax8l3v9U<P;=SAJ#!8tg;YPL@|(6lm)|~rR_bHSHE!&eM!kuRA!*N-mWeW~j)KPW8MJqfYJEnW6o_a08-(0F'
+    '9f2D&at>dlN2T_yI9DITFl1GAb@zaoxzs?UOQcu`j|dLs{gHa>@goW&nL<JlV*H-#0w~~j!x-Ss=4D?$pfI@Pq;qIMz+#H91TF)c'
+    'K@sa~EnoEo4#Y|M2=;r(-=`D~Alm%Ythbu>%=3h=Iua-0k}2kNxMeL&{UB7tn`S|cDdT7teeVd(P|_IWmW!9RPwhMoH3dB#MTDNp'
+    'yy|^Nyw-en9<_I;D~FLub4f$C+kuz1dDPFo@Dj6W-YKD6cfaEJ7~0&3a5IWDS$%NgVl@ImU#^AD+%}RFc#~y-UD`)yZ(L<g5wW3+'
+    '#6~4w$F`CM#72p*LbrB)Ng&<7_kH`}7A7K`C}WUCl|Y<y;#@|Km$`spR~_;Z*|My7qZ2fJsr5JzC(%L6kkv;SXL5oW>kq89>Uz?&'
+    'E!2t(NnR)tAZ!Xgb)F9dN%lhc9B^k*`GFyc9$H0f4Uf9kRUg<6r6jaP7|cR6ut(|_>YN#TC_DvmBVTpSkARKu$Eq{bRKf>l|0ek~'
+    '{d<<b^b@Jr-eCzFqT3^9?M)@!y&YJZzMdJb4$Z%D;&PE9$xf=}s(h@l$PtRVmPz_Zd0(FMu1`={yZKr!<ir<kgb|+%10L84Lj`A|'
+    '-+>Itgdya0^mu2s$gG{4>Ix$MB)Atjh5*Bub)~$7GNaj+QSPi~B4>fjJ$$eIxp~uiM(8oPJ{5Y<jneXgPi-#gn0=dG-NXDhjc3NW'
+    'DA}ctCcvvp7I~BC$kVy%2z8IQvXJ&nOTz_`gmfDsVl`s6ia05d4f)FY@)TNojM<V;p}CH2qI$T8Y;2Smv^f^N;MP8WC5u<$z4%Vq'
+    '<G7nkrz_cM$PUiAK7XYsrGX|At@R4f-$&StSmz-BK+>}%J8`KfrNNei=9`CV2}M~~s&zd;SNm%(2e<Z2N<%o)<Z+7Y=GFr%%lSdR'
+    'D7%IkvbRoU)Yo8in;}ev)fAy%Z;1UCUD`fodO!J~L0zMh;3H#SX_)VsIljBKL%2h)k?!v2FLfX{atx-Eo|OJYaSgP?jR~9VRs7Fi'
+    '>Y%Q{r~>;r(P~=h(7i<O9EoOm|G95xeS7Nz{z`L$Urzi~FxwAFk)^q&LPv2jz24($&m}hox2&)@8LS*Nw4G3RPxzH&h{#`bTqBSw'
+    '3YosITv&<~;yuXR40ukiYs%c?y6lCQI0NU~SCnF-Xg>qo=&Zpiq}T<~;dJ7BMRg9P2)<nkSry;P8QALdEurD}dI;VxU+f^yVQij3'
+    'Rl--{?6I6qy6%9UF)PWdoe5C~eGYTLNN$2maSxCQrWC=D)TNAi<~@!GSQzm(hPt4fhx{G6E}x8MtW2(OTxY2>wwNH-LTQ$-t-%NS'
+    'h`&*lL&cpXL}#8jpr+&-um(f0Na%(lF}fX$B`eit?@3u_(tzNF$TH10_+)10R*UU35`mN{?6HUS%++#a5wJFuU0c*kdWm36xdy9Y'
+    '7Q;9_<*PpC0U#ALN-F7bL4Yx|ZauT_jZ&iGS=V{H>?Q(iVuu9V6j_G$Aq%nZ7j}yB?4QU;`JH&_5jL@|2ECAi9Bl6KdEqA^xeWWu'
+    '%5^V&pDiH}x<*HgIYBo&5N>Ow{Ntl#DV2Uv{5c4Muquny#}m!M2<PmEaC2fn7)`BYSKUFB3F%O!SQW&wsyH7@%Z*J}ia)+5bDsF-'
+    'Q75F6l_9Cv$eVi92`P{%_11k9ZN7z?`eW3@LJYP#p)Y}ERKV&ia0NHAHlFPDJ>=LQ>k_hqd1jV^7`x4a%GfPo{IEP(T~K<y=nYtS'
+    '0}I7S)|^cx&U;op0_`YG`@$?FBzFl9E|*RjI}O-6*XAd#U&4T;;3)e-<V+D-*yjXL#?W41lMkzm%T*tshHe$LA*2Me(uKJfyHY-i'
+    'oH}b6y7$yyt!DSfXpG4?cKJ;dz2|-?Nwy6K5+1@3s7UFuv(|%)EiR8&oavh_PUbQHkGv6N{`7JSxj)2X@bHwNW?!hDQSdnQM1W`s'
+    '5oDtJ=PwoT7`r%fhk);k%}2NtORtCghwnG)pTE*R=Rvi-qY=*doC0qUJJdg<d`R}1+D8@n3S*6E42Ff=1bGm}*dXFiZ(GsSWn)+x'
+    '^!cZaa17CpiLw&4oDpQ4%qa&@;wsyZ`^c9$M?1FG))MHUD6R+2fd|Mg1>lg<q?+H0$o&}{t3KD}5r5kz7#x%tZK1WTQ{8KHy>|yS'
+    '0z&kbS#7M`e%U@GvkL>2AGiw;YhSKy^k*1N7E@`bveu0zUubr*D6q3N070!X#%15UA8rBO7S%We(L+|yZfqcRzTyy|%K6L#kJvip'
+    '<3h<J$n@4@<#w{#5zQ7VF=s9|qr^^i#Q+=x(zapFf>21~C1q6CUsuBDPas-$TFatz#NOL<U_F{*E;Ur9>E^h~UD=^{lmw*+YbdkT'
+    'AOy$C6d{X_ay>#@>oOM-z#NNbkja;iLL;sn6(3;*$fZ_zK_SC<E5$j0Ii&Sy`9MYRQse<y<W_vdj73a#RhktA8#_y?eB->!`j>bI'
+    'ENIH?CYdZ69#<WPsNzT>(7=?ClGA~&$8IX7WqTTPrg_;}h~kbZd8W&HhO{EUV^J`Zv~2B4xvtAzLJtf{#HP(f+Z9`nJi;co2FZM&'
+    '`gkUQ2Q0_F=gIw|z28Emnu^NMp=ZT8rK0{a-?u-(a)V)W7Dvl*TU0^(MyXnWcF->pm`g9Kd5p)fZQB!t*1m3h)QH-sbMcL+kF-(W'
+    '$_mC~&_*H+Fj6u-Qy9(5Y`<6wq5zf5W$z{O<1uJ!AT#E9d?8*dJ9naFAu&(pYp^PdvOfQ+ON2)#cxRSbjvC5PEGv-3H2plIQCKc}'
+    ')*4z^l>p3I^NiAK)T;LWangH0UHzgj-NH;)W})junXL67Hk5tCNA<n4wa-v?{Jh^Dk0Bcil9{A(#g-$J6T6l#8`TZYE_(a`<6v@A'
+    'jThGO4QN4+kFmiDJByudWnT651GuZcCb2^`W(~)Pf`Al#k;m<w6&hFFz&?p;?9W9omldZ>_SJ9)mVAhTmQ0;_Ty+N#^s(#>5<8qI'
+    'bW3Jv7$ee|8?pnlCF`Fz_Xzs*z*#397N2)wYB=%i-drrUWEwq80>AgX7W38))rgdhUFWlfUi_kb(P&+>$7^2Y-b;j?`k+v*mV#tS'
+    '`*wpcfeg|&Bcc7#_9|y@nSBI(z9(ui4CM9y{oroDk-wmerEHFIiuqR7I-WtnLb(X7`HCuI+Eeor3+&m^UCG(z2qQ}`pSvEfrVqxZ'
+    's!X3J1&)@-d$t=xCU&0hWlucfXJ?@znoTH)1QLkXqkR)i*O@>W^r~<Z5F$b~P+ge1WCPk!pOQX2;^fWuE?xKGS7cO!%j$Fn_o$(D'
+    'ng{&yq|}Rn(~;9vuOR}*d~>Nbwk~JdVB?S{=jlsvWr&n3F3YiUsP+|CJQ$GKdpZCXBlskSR#?-W-t0(?$H+0UN0k`IRwA5nIY`8p'
+    'La}(*@ReTc^ESB0h(dwHIn*<0ep%3nM@)(hUc7FGIp>K$6X2jh%_o6k>3xfhCSVd8AFK&OKEBKo7i(cAghj}c4dXg7u?FDl$XRHy'
+    'T+KO+s}6JzrGFF-#%e4TWWD&Itu|OyK4>#A5_#fjN66WY;+@h3r~rAENJfxVF*^+_;$ykTB|apeK}6OX-a%N1h0iMt9{Vckh1Bm7'
+    '3g5Sm=S`=5p)gPPQUAaEXLm3kLqw9p#hP1KB?PGbCwBrKma}OjzC7+VAHzYCbRriEtLq3DfmNx)bwt<<-`Dv3l`LF|6)y@v3Bumk'
+    'Cui)-a}gxgF2LLw@8l)(F&acpgwcPR4{Wb2AusYBc`(T7;^!#vkPuLZtZ9hFWYZ1Q7jK{jJ4*1um7dmtI!?$8voCh-jlJ+a2Vp@U'
+    '`}1*7RI~c{#N}JyGfp1EMHci6M{Gyfq<V|=A;XdDEyJ3R@t_=Ip-Wj7L&Ysf`oS6D2s$R`4}AWtjZiTp&(Qz)%9UB-N-ETx+oJt5'
+    '*6SNy<`a~s&m+4r^!s|Xdbm`}zGc~v6McEr)_jcT(ChMbT9x_pz|PmDSTU3#_OO_w<f~3_fOE@7lXX7X|IQAJs8gu40x98cE~30Y'
+    '!|&WcfOy6671J!OSqc+#=zJ+c!6@zQ$=wr>-#f(-;!$z#mF|R5kq+{SRhRLV=!}ml9Gv*#0nKGrkomTH_PUo5o;UF>5Mm<Hgr#@l'
+    'V)ej_LkNpFu2+=zLTOAY%5tqhx-KQkt-tqj+Y!Asy3ozH4F=q%U(9kV+7Rp`eYs&cpW!wp<2!6rR(i|x)G&B}e&K*wAjHlv%89Fu'
+    '14CGTpJldbGSWCgm6@e=Y`<a@W(H!xdvA9hgk1}oKgtYYM6UzY(<rI~RmVzpnFCp|t0w!%t#xLY^@S~V5m{W-JJTLR2is0$9Ea*t'
+    'C7~EFpoB5PD_78)<_q4<XUAUNlQExwu5D{+A`&njRmM?hVP<59kZ~anp14|oR~;!oM4FIxAG01b_7*#;ndE|fP_8o8h`E&d3l``$'
+    '&;ly!AoIuSA@)|`w`#x483!Z=*6yt6H1yzVukn?$-DX0=%B78Ukx5z1suGIal@;O)7Fj%D6o4u3dIdP0$Z9OAbC*F~(Z};w&?j)3'
+    'F`F9LjyeQ!*NMC)ATj0t%(&~FDo=_W^sSCK5HDG*J<n&L!3@|yURWT6Exeia*m1cEGylf+x&#NUzw;f}W5~s#YShV^d{e^Z2goIC'
+    'qLYkg9<1G27u`UP%~i+~Z1yflNQU`>!FuxqYlXziUUePoF%Sbnw%MFA8O{)Uk{hffI1M?CtDdvOmY6Y*Tsm<)DE!N%u?DoVA-DA4'
+    '{olHL4Hjgr>oBo)YqmXOl}(MLuZ?PkeQZPd<Xeu8!IUaZm+D8bBqpl*n$*G3SXa0!pTATDR=!p>(`y?@-$n88f!20~_n+4K{FMT('
+    'k}F*dQ#BU)&K4nD^L4neQV^wlFF{;S(AL(wVN5Pj5Ifuea-cL-<#hAQrKt57ZNZ^tU>&<-^k-iifevewMjAeArmI|109*6MloZQi'
+    'n5~zijq5Pl7z_;}{6q2N^A8(=mAM4Ce4sqOVAXyI7j_rLYV>age&K{^L<oiCIg~ZUl`P-B-yWK&e$gg_hu}c#9UQry;VLK}RN-}z'
+    'RMycEC7?#b*9#4`deun|XbVOUi;rNAci-l=_r%Z#>D4fho#(j97Y4B9`GhhT;nm8#?mj(EzVmI+)`CVG^@d*l=sjM|81YgvM*Uz0'
+    'F?5$0)CDR3%)yT1s~&j7ufCYuHzvKk_!A&l?!NPbL`_+1T9<wH8PC1~EER&`Yx9a7*I~2JPfm2seA!D_2Of4s6$CviA0RnUtI{N?'
+    'E5L@iE_(?U>qyXX6(9$*!Ita*%pi@pUJT5`Jyd$j0|d0jVrHs#ApEXOAc}i})#2tCYr^|{vs<|yV>rqWI&qUUTF7DL1A3`!HWoHz'
+    'IYpjVWn&S-`6e`KWxo5N<pX48gs+$mtjkQE$U7rgQ{u@$5Ebwg^tAnrPfDbXl`bn^mOTWtCcjG2QVFKaE7dsaD(B$*R$8}o(@tb%'
+    '7B#h%i*@!^Q@dL=AJk)&YtrUo%~a3xs;?U%oXaGj&YF?6Y7xT~qzQW)h1uFSn`!F_vNI)Ry)kE7x5Z%r*(rB2h>&G$`rhxngq$8j'
+    'I~T6=88zYX9^IYYoFT&Wlst{l->X1&f3X}chQuV@JLPUQji|S^{Eh300dwudr7T<uZEigovYpE8L;6sie^BxBY)o5Mz1R{*PLb|m'
+    'AL~GuHKtGn$q_{tmXGY|h2P%0ff@{~3dl{Sd!SOZ!~7lNu&yvfg=${)2BJG@5aY{$p#SljcUqarmv6&8tYORax6k+V_IJ=@{R>XE'
+    '><60ZwytTXH4fXsXOQG{<F>NThSB{EL_}yZ;Y8aKNfe6>A?ATw*FR!!Udks<{N9(`GU}~mLbGpe?fc?f%bPI`+Bj1vSAFjY2{Q#a'
+    'c!WMwRaUqIMes@5;BmXHw+iUN!K5$~((%`&yAugI6ifsop~x(x;(9&fVe(;rQD&TKI+rfB(GJQ&O4*rlZfqUyXRc<kw?}8Vv6~Ee'
+    'q!sAeKtZ^CsQ0c@Zn_*q8OF96%DF9jB(Uh(PB`+(A<)d1d9Mfn=~oI|=>^lgOM4{1NGrM5aM_sg`aDIrT08W9hOiv{bu`QN1VP5t'
+    '7dC~6x~*0ZVrOq1-X3qFqI%61(K_|1OT>U>p#+9Lr{23=Wx^2yc2<8WaG^EEsNNoiGW*L0`H>O2Ppe+#G9v`6H#$MQaVqO=9Uvg{'
+    ')mB)ItQ7IE=ku+bSkbmClyKxv5EPz=^prWDO&L7b(XR{O7M&S8W!UjOQ6L?GIm=-oFNI~rI>1v2Qx5K1?;Axir#!Vdo$2KmV@?Ap'
+    'A;sl0(JG?50R<3BqMpF!K?bxUL9S;*b@XKcl5njsB1Z%sK6J`dZCrx2Tm&{Z)-pF1fn0W?4)9KvV~iu_TrKR2@>ZB4b72FPPSm(A'
+    'BR$|dqcmI+Lg=HX8jq6~c7{VTd$Y0;ZXu#RT19<=HH3IpKaij&ql(o0m~Fi*O9`+q-S8f)EKzJJaqA!h8Hr{a3`J&RE_@9$ihJt!'
+    'Q;koVXKjHJ4}TIVr&)`RLZ9!@-Ew}6`x5p?eICL&#ujj2qG6)=j~T{hMSAsOIa~~{0`;He#3djBi1`p7nFC;MvY)t?MLsSXbJcQ_'
+    'ceD|JpAs6G-e5g43m?acYn9M1t2z!e@C%8^p8JdDZr)l!lf2@sP?;YiJR*SXL~t4*l_0Fdco|AoAPjUgN1Wlp;jz~bDLf<wK63{x'
+    'O#XJS#iC2kvd|nLUSsw;k*%Z@m+!pu1|q=A41klXvK*_&Wm0^TY=#i=3{1vv@7=-Jmk1F<Y04Sd5<13+A~QuHHK8!>I*#SUaSQFe'
+    'g`7@-?l#b@$?;lf9YJ&K9o?a;UUx)zF#0Q#1eKy)#M3@32LQB|+hs5N0Ph6mQ6+}rM&UQ$J7cO!$BntZKJ1LsI>=@>VGIVkb--c7'
+    'MouzJEE&I$ZtJaI_rM3#N7e-$z+|g)M%Y(bdIu{yRb+Y2Jn;ed!K&BqL>>k|xyOBQh|C|?=m?anPFRF}T?u|c8w(vr*x0|^LWR!c'
+    't9V(!%?i2eUV4l70E<$OKS{cSbXB6v0ujgb?ghEWxb8jlcn_6DC(2Y<dpJS^Ms63qi=Jh1G{j~-^X123I8?!&VQ4w4F#_2WwGrh4'
+    'iJ0kYh{t7*JmXm}3<C-RSBB1m;5Z}cL(rFE^yp;KXC8S)^B%tcnU%jQj~Y|a)v|X68iQJP#<UJtPF|CFV^d<gKyESlMgY+!+hqn7'
+    '>ob>&V9r>bt+=bOfNVmIaKme|Y-VDW&N!0?9l%^x9As{RdTUDksMEd_|BOWF69TZ|YLQtf>tCtD_G+W9L#M1vXSA{|>*U31So*V;'
+    'awymq=mrOQ6?i5IjTz=OSX6dd)U}vpp&e44ea5Inj;vrLE$d+S8q9z*c42YLlE9H7{AAe+^pD7bUUVtZHlK`;*kunqB9oJ1c7yma'
+    'OXRK6JORUlV_8JkPua?hh=Gx(L6C(xx&jzuHQXSFWhlD^w#$hpwr6OJaT}6USD-Bsj3p;HW>)Vi$9|Q|w7*t93@mnP<GnJ085&a*'
+    '_;S^C*b>6Nk`vd8U<^tsgKdR5$P&O<W5q7*^~oC6^j=W0X9$fUg<O4ojuN@Uk|8;f?xTd1cJpPQHiEQVsC4Q3mKG~rR66Ar8|z{R'
+    '8ct_kcXSjictOQsC|;MtcDl(D=h_i{Nl{q%y{GNbTk7|)G^F~xUffEq+yd?8hVVjYz`S<@0grVS@J`ef<Uz)Y7^$NbNmf}$z0Q&Y'
+    'MnkH4FmIfSGKUiJU{9I(GZFxbx+gyOq2UG#j}^u!3ao>Mjm{K6ZS;bxw5#6s0gx56OXM~u5@@Z~1Ce*zDupsvnfZ+8IwCRx{@7rd'
+    'jTsObOT=`p1PjOLr+n8DdnND=;;l|XiV8_i+vr{&!@-@oS~;v^Knd41O$BZDgLBI}t7sJ=YcGGcE<3vsd^t6Ojb{i&u6@&^`g|<Y'
+    'XHYLwvCG_bgkA~@-r^dxewYf~LoZCq2N=5xD$kdt3c~gJ@rfr4GPVoBmxvot4Z>pu{@1vO<IQIthcDljZwxPWd}yHT1lIH-VCOIa'
+    'lFQ4BA;RSjFiY=uQUDa-NOc`xR-FQPP@M~9#c}3x2bk4#nC0^_Y{tV3kYMM;TV_Fe{lD5SJJ<*Gr8mna6Mf2r0L+2fR-GucbPKe#'
+    '&ph)1ePw0G7!vD%M(m>EnS~@|>s8NJRy*@WBl==kL#Y(&ZC767uqCUJ%`uQWTPs0n{L^J%dxps5jH!TTWL?=mdT8ej7GW<2Cv_A~'
+    'J#U0$bg^K+ZY#Kt*tVz2td#y;t(U88_5jKBvf&BT<y#vMgPP0elqc6an*B_iKR`0nxm?CGvl`K2sUkChm03?FPf;&(QU^%JD1vfF'
+    '?<TA?BP3(RAtj8CVBVR>jex8Is{!$fyg?QjK<4GiHJYz<v^NW{<ryGzhm~Cb?_=2OFOPd;9G11A?PCG#Ww#K?l1iR@6%cB^sg<xl'
+    'fI`5c@?5d|_fqNd47};xvs6yWEV@`FNRr5rT2H=3sJ>o#F3(^ZeX>3*vyRR7qB0D=4Rkl;#S%MP?8LPqAfr!G*dXK+VG)qA_?*=g'
+    'f)M=^%!Bd_kddlR7Thtt-hS1uFof-sA>n%2H;fH3@`l9RW@Q>R!Vz-lL?JyD8C<*U7{>;ga*WAtl?;!%#F?}N_AeD_lU%D^b_WrX'
+    '4fBaO#>H488I?XKyI)FIhMoH8Cq8(DWK`rAbU@Ve!Y+E+#c*-i_nIMTmaD$_0g~xKQWj7e2qEXtr5n(!(J)}9iGz2Y>pD^+<++7~'
+    'oyRajtCAESYT;tToL<NogFXVao~!RgA45T*2AqbLL-A^UPW4@OPkG)s)9Hb^qx6e<(%hprgNv$A#Y{z7)85L#%5(4r^_M>Q5Ihcq'
+    '?@GqRC?R}g(D-|7fbt)pH}>inBZ^AUg3cVqE*B(kqZ}0#{FE;I82$Jr8UnWr%*er&kU%7~GqQIhpj(~s@yFg7OWBl;I(@7h1hNZ^'
+    '$qC7RGSsrpT<(D18WhZGs5G@hb=-W%;FzVEF`al>R5{Wk6Nw<w^Hi96#B_+>A%P?tFJUn1&98jGbQI==0~k!nhpIVZmXo~Pr%9^4'
+    '&WSG1J8H%{w9HCt-td7$h#byLgX+|0QvUJ`)6HQhebIp~{UEs@Q%Z<VctxP*RxeBcqG)7gRV^=%ku*CfbtYs?z1p18s_VLs99fgJ'
+    'nkZNoR0-ArSZ1ZgE)>t4;F%=!0P0xXp$DepVrd=dwk(2KTa}=vp3ht@g1TNv6PDhe^?8tkElBcw%!So=yH4dPsO#7#iGa+<+JOq$'
+    '(7|BIlIzZ&dESWXrf0eZRbi{`&}I|PL2F*mqYLhLd7pUR`fS$C_v;xG?Ru=}IFY5LJt3RwExkP6xW86D%+)bSZ1g;Iy&hI+r$%Xj'
+    '=`ZGJ$BApjSvQ92R%Lh~Q<UBVHO3<*j7OPC3Q7p?z1TSGM)`?nm2I>jUP(u&!W$CSP}mBRzAry)9BYH4&JN+8|18q|3w%Rbipgx`'
+    '5$1X?%c;-C+Hery?uAzI{v2<5uP#ZauP@kf+1rko4*pX?ZbEpu9(3GWcfqB^$V!=SW?1#fSerg36(@MMLQga9Qm*olLbcU*(!7f>'
+    '>N8BoG7_a#(DE!0)m$wTsmWz>*K=I;2_np+CgCl{$*6YhG7gqYHqW(d8FtwVIOv}Ygz_@W%9RSvy~G(B0iFgb5hovgy~JFfD@#IL'
+    'LUoW$>$%5Sw?PYq1;q_bfHNk3R6r4MtiB1G5xRXx#D!7^YkJxLY;PA0>N7;wSy^tDT#!&6J0iM)%y6dwIKp<g*B|&W?6!@C6l5PP'
+    'h!l~Ptb|}WYL+(UnTs9hjgtW%FUh#xR6uFCwdDO=mp6_w@b5U$<E&d^Yc@?GWx8#~bb!{B?}%XIPHWe>vE#HGyZ1^_0#*?gYXP~j'
+    'D`U{$g^8K+buZ$ec!I!2R)#H1S}n+2uwWbx;-rDDbaBk<Uc|3dPlV%;;<L;Ye(YyJaw}=UiX~S(ldnYIMPXU)Qx>k2rO!hL$MKb7'
+    'sN5U73eH?ELN|U9v^8b471f@IBJ>j3v?CyiH13(qZx7w<=DiDL)Js-2qHe0|mgqpqg%*T7%T>`S&b#^a%W&5EpSM@;?*J`itIWu-'
+    '0Qt=GM!o+ew}n&&icobOnw|J>bN~!p`0FyFqjE`EEK+9rfVtp9dw03kCt(sDm&<JEFxsZqJ;9=AriS@@09|X4IFl0o(yU*Wl^jOf'
+    'D*Ell+fF6yb@}Ff6z5J`aduL@?lr{GHpPy~fZr^n$Rol$m|2UCfO41ddf;r&gej}?KNwDx0&g5yy-gjs%8}T(qU*%Pq6lSUCXa=~'
+    '45kNpKUrL_*<5^7-~VMfu>G~73Z*S3$C!X#BkzT+kpae)DZ4Z#VbYr)vOU9eYa#s7@gJ=R@)Llw@D?b(rSkHs*8R02rke%nA%16u'
+    'T@;c_cvgT%dKvw7%1?U+-_Y6b;Ngju={yMi57t!<mPBn8#m`<VN>3(c^V)~f{=O4~Mq<%nf@Gshl{1GkK(a)k5QS{E7nB?~iFqBb'
+    'q(T|Gp88w?d?Diu&9mgJV;Y}IXTk~!-V^Tl83T`^{s>J_-B@~nT=(0uC_5lhfRau<)Vkj^gyWVrWd4lgTcJJ7P2=^a@0eX(*Qn*a'
+    '!c}{|u$$7E>u?uxq8^yN3ieB0Uzh78w3lA@a~8D-5yX+<PxP@YG%=NtvY`@g21CfHT=&us(*BvE64m?a2~&_D(LX{o48^FN*SPGZ'
+    '*Ta_ONhoKlgrfGo24C6Mo=Rzqd@7LTQ!l;6t8u#!JM_%Cg^kMTR*)+f)@YCf5v4nGy&kW}LYY3$6v+n(Yx1ewx7|s;d468@h7Y3u'
+    'd7%tWLvE6d#)Kt%k1n%?ezbhuL7T^eW<9ep+eO$c;;+#NaS2kr)lx5e59^?}Qy6KoHGn9sMfjy0$9GvXX4Knt@&2GXNoFQTyXNqv'
+    'r1`K8V7PXKBERpyIFsN+g-Lzg0S||<mp1xgi8<?*2Fqh|k%6u2o;flnm1Pw&7y#QiLbc@}X)TCHr$X5Ql}#NZfDoxgONV|M4c%Ix'
+    '9g#d=7t0P<t;~*$6yn0Gu697eOdn2tXP*=~<I@iE|A>W?|4<X}<uLQOkkG*ap|A8NQL{Z=3XpS>;Q|kIobmycG1tm4J1ROYU*}>D'
+    'LX&V|vXOE!zFecwWI_lKDqr%w(wDu4C^U(fdP6pr?ba5ZJ^d7y7Y3roZO<p}p+CcFI(eM_1W2xNy7%T2JAF%HR(oCku|LCVi_FyO'
+    'r0v!A1$x0ahB-O>NqO;jJ#_bHSgk|6L9d^d!#*Eoki02V8L1mB``4#4`?CcBsM0W)j_mb{pp2b>OunEH*H?M3`_-R8H5xzg+aO7X'
+    '@uub|ZdD;ULALpNr>{RlYJ;_~1%U6H9pWq*imhomCpoV(=jG5-V__iAg?`39_A#6}s@Dw-4$r<5&Y1OJBfS3Z!n!{7UIR_C&AAY;'
+    'fS*@lLo3U8(K)8HV6E&)ir?P5gSlUs)97X*-dKz%wVw;&+%X#=^GvIJ@cBObzT@)kD)fK=SYpzsMOeqE3z|Sk0gN}Z`~D2o@m5(r'
+    'F&n}y)ehpIbWjz#W_Jyl%RFL)b*{_VSYXDEyq@A(0p>-O`{>+dreiL94Hmb2HOg8G@Cu?U0qYeO;aYJf*EnoJf5)X9mvRH80F{{Y'
+    'o(cmod@;q5W>x|mm@seN!C|+XP!|)klj*iFCtPo^1QGepM(I9mqkqr*;&QhH!w9peo__C{4c}NFV$5x$Hiaz7K0?0vB6_@ujc_Ey'
+    'Gjom$bsGXigJn^U5Q2Wzn@94ntUHfQ`P-XfzoI3vtgP|R*&;ixGtC)qqI+W!O`%%)JdE5-I+V*MmF1N$`xfi4g`>GnGuz5~jcWjy'
+    '2@*tS)ox+7_Bz`<E{QXQ0$8Jx^fC^tM^?2p1WVDwTW2Ev0Thy2FfW{O1;3&_>ip5)@Li(0UFVe#dk2)JcJvPzw_FjYK}b{rYm2Tl'
+    '2lUJ%2UN%+V|s$aS%6_wkgKsUPvD?*^fxavxC1CO-@Gda*lZmZcI*4I#Ejk%Vu|mnB=qM{5kjj`kxHnY9y-D-<*hIkSq{=KdkqmP'
+    '+QjDTXo3wbY_{GcU;Bg#P|+*A@HIrJST|kURpej88fG7=kQpLW%Fyg+>$2Anp`vo##`0F!0IeRNqGAJ*LHHi)VP@!r*BQ^CqJ9OL'
+    'zkEwOY;R=WTQa{or{xnw-0=)5Zka72?E3n94v0{s{0%)Y-<s85=iZEGOwH-#2DU2HHur)J=!7ulrkvBtOzq7%&hf0PSIG1dyG+;I'
+    'TN#Q5tP1GMYq4*4Q^qs=s3fnl#=8kUra<4^&@$7V#W~n#-u8jd&D;%YMz!cSN0y$iQW?Am7KDwrLil*5h9Zy-iD>A71dC%+j+#`S'
+    '?7H*j;8mY{=T4Z!@QF7j5?Fz-Z&~Xx(d$r{?HuhiPQ2}X#>5b?ph{WHgD5SqJ(}U<qq%A%6VL=tTx_2kbyx<9O1;wfXID(z_FeOY'
+    '3GLc#ugB=|3@geZRaSd<Hm>QnM#`;``Y?jeJAQYlX*|b@8wsql0ZRuvwgAzmA4sDkRx(cc!~hG84iK_Tj0x5iq=X9Fb%jDGM%0`F'
+    '0pSE78qZ*%DZND89G}E@wmmL{Qce|$1x$NUjC#YHD^pPN#;8v1pSpn>F~DNtgMFVA_UedQl*#uX6~so{8ka@F<I3;ZnWAE#jfF9B'
+    'q>kO0T+4MAP;k7;i$qkY^S?X<vPm8I74{TS(pHW-7lEt3sq{OZp+aLe+r`7#;5*Wxif-t|pk|nzV|3lunDHhUHDlig%FmV$N(`R6'
+    '=~<b;t*u@5A`Y-{Lheot3i9zq43;Wa7CS>F&ZiQVLzzr*YqA#%rLt5HU8{`G*CAZErFUDC<LU13mHQgLz8S8Ul?ajsT>~hdOHQKY'
+    't3r9)D9)w=w!8?R>NBs<Lcu_g8&e=xc3wWg2p`Xe@7R54NruhVkJ)p4Vv4j36GK|fvtRex4=W2GzRL%ar_7-03Dc+h*Pv>r4{+*<'
+    '4|6p*Zb2(kPGkoF=u7XJhg@A=aF4#;bNB}eCr!$+7@nPTuH))QgCLFmZ+%zxcRXcq4n`{FKoWwJQCCLag9hSg$Wp(~Qyx!&UP4fu'
+    '@=|7tVPxR1sk}=57Q+gZ?=${%KErwRsgQ_UI!G(5zoR#wU>~lACT4$qF~EF=^SsK@J$9tIZ#gJwA(=$?bg}1mt`paaI1l^GPWOe-'
+    ')Au;f+bFzp?xl=!*{eOQpA&dz0YXJI-eUg7{!qEI;ycyHdq{IW1A5FR75$#-EUF&I<eD!Ipp-F^jmus^gn#;&3QmRL!xS`{5J8nS'
+    'Gs1@OOg{0s52}|95fR@n!#qQPSrrPIvXlH5F8*h)6(AjSv(mjXnMW9-HFU=)A!I5yC<(q77v@u-w`PL+hNzhCV?UKmhD1_g2-c5P'
+    'dpYsE5$O$T&kz$3v>tnPGhCRCu<T5h#y0sg7dv(Z7bE<v1av}1++nw%9HJGB5?4EOu^cIQdQD6XG+#=x;wUMqPgto8A%|sKZ`#Na'
+    '=oLV;AOxe?H7xC`x6Gh2i!!@xX@7Q4;Jo>~{m0_b&H$EBbO~ETlwtPddem$kpS@moq>l|ihL;z@CC)01P|pcbp5HO(lCQgmLj#Z@'
+    'B`miHQdu0|xFw22rE%Wjcdx6Qc0_vou0#q}*TzNN-2=Uf?3-5Lkj=0*^mPk3fI24xG3VvwZaYf;vxK4RXeuvD`LahoV7j)bs5E*l'
+    'wgSTOO^Ecic;il=Kl8{3_{Q|V&iX+AXp>+Hi@;pzOrIJd*z5AHU!ywT{G_mjs+vW3;on4ICZ!ZrR^Pmb1E{05h2<}!12!X|a&V)('
+    'k41oK+GREuQC(p-g3efB8Q1|#E1o8f1`_6aN#)%oFY~E-rt)9Z{LrN+fmFqdSiaMT@iwaCXL6O}o^id^NpMp_Jl7FRgTe@WP@aoj'
+    'Wpc-HJ)LprznPwLYe&IS-NBG2bfu0{4}9D-o_(3AvVNs|hxG|^W^(SPcOkTsugk^{xNc>%sa=}19oBI$Ksg~+5$5|RB!1^pWCw$o'
+    'vulhl#A;ohEIk&CrdnO!>wB!nxDND4X;i<4!uYX$2fa)vtTKi8x=i<a4C^{Osq`ol;$sWL?1fHdVo5DY1)Yu)*Rt?jer|Pa6`}iH'
+    'A7~<T*u5!<w2bvP3y|wEs;i6vB_>jos<E9uZlv;E<Bf_mV~-~uw#HU82U5nKkO1n3?pbH^u`k7~_WDHGdJNUZZBfpjja}I}B>27Z'
+    's5&RU5Xw$mXzvRO3tMs`ho5nRvw~`%`%!=?`Sm%&^<*FqwHt*FS9&D7-dziQ1H!+~EV^*7ySVj)x>-Td9mqmu*!Hv;Js8?boQc#1'
+    '<CT}4%mYlT(Ab&UAIf3EEyxgAHUw3-Ov`(i_TC*FyL3=^yIg2a3SoP{=NmVdP`YxtNfqe2w-6zntETC*BE?jB<im<Qj#zT(oRlx~'
+    'y%Eusn@nlxHDoway&QHVu--+9SFInCzMpo!C0-1u?;8+}Tx|tLdMbszVI3lGTGzeuW0wx>%t~+wJUz%?0o(MxGipFKPCf6T9jElC'
+    't-Latb9n}^aI11vd9WLLeT+?h`f7*18{$Tpnga{DLxFTEk{2EfMifdw*M*#j(a@W06W%Gq_Bqal71=#Ievt7<EJD5POwV`^oM;q='
+    'oSYInUc(iyyc>;)U-uf;VKX{I@5(Ub<!E*usEG~3YB~Wr9P2XEKEgJlzoH@Q8HU9^81JYx_F`ZMpID5wo+32;I$@JROLHlXh0AT*'
+    '7!^^_d6>m6d+mn_Jw-0oKo*pQBO6U|6rL1<7VO$><BY-Wk=Wdp=Ax{Svy6L<!vo{Wns1+@w0Y)gHEz!xtddT&U|<r&ui1Q9P@oWp'
+    '{rU#N^#pXy+mh32%NgcKbR3AL`jA3f%lFKkxmFJVgru#*^?|584$NhyE?^2&=<a1+W-BA4$}FPo)c6@~C<m`)DWPhiG;G$C&m>?0'
+    'amhJAe$a141G<D75*2K~EIf{}T3A`|A70JUV|c|eEs%BPdV%T|@l{EPB8)AWE#<_;a=4gK8hA(FlW~}~FN~6yBZCHpZ*$EP*RpV}'
+    'idZiaRJvkHVdh^3;;K+^!%@{gajg=*n7+Tjcp_t+Ve21ss)m^5<fE>Q$aeaK?r&g^ugXmjaw6qCX8!;IyKI%M0c_T)3_H9R)Ao1J'
+    ';`;K@ox0Iv`7N}q+`Cs_Qg7&(o;gN6?yy8GLYGsZw!nPVr(m@dy=X)h>dTFl{j~!0V%q}i$OkE5-5*&SHxlE<thL<gNM~#@Hp8;3'
+    'i7NtvIaWZgdN3sH-0A9&%`+EUK{qYI4wfs?lMP@-0F{f9N@3@Wplz9#otcQT>W#^q#A;a#zXY7e{1#F(@WV&#*WJQ_3TX(G;FlU}'
+    'Gh=60R<l?zIDLBm%sY>GssbVsGBY&Id(d0;+U-XAVb@(db95u1(q|NWrr$6aZmkhe&8~C-Su5nTR=>(GML^ZqJOf$6)erWNj-{Qs'
+    '$PxPvK9-VR_k~-0=e^JbV?W4>?t)=)Wqk6_WTw=y?XuU<<7=QTso#g#m9mAnmW^E|x&`(g!Ai61UPJ(2gsGf_tY}ZoVaK7AS(Y*x'
+    'n8~yZFMAO)ehhl~IBvP=68x!e_gacnv)1ezV^8H9D|W>xkWdM45FG*y3yOmhx|Vt}W6$Xs^NyGbK_eZosq}@NVQof)!IX)zAH`sX'
+    ';4ZVc0JP*q5c>Dw2iLX^6Ig=|J$J^4-8_@`L_}4l&pZpY;YDVT*U~v>@MqK<ry^dz*v_3TCl?F^lw1_M9xi6ACLb_3kh{CinFN^C'
+    'h{CR8#JgRg$84@N+%l|TCm7_*K5&cL_oaXAS+X275joMWqop@AE8;(A-gytmr=#P6=EUkb#Z_%<s}(cNzp;cad)__x8VrUODxCri'
+    '2iK_t0+l^?o1mqBU6v3aneZ<9+>C2bk3KLNNFb`$QP69D3xZmH2-Au(k*?%qP6}int;HR?(TrXosfE41`FVe>9IgdX2RVGWZlN*M'
+    '*bgWxo0Ki6ey<bP+M_h5K`F!PO7mJBDT<I}A78JVmX+13UTg`c>tiMb@!+(t_kL`D)Y)g-cnWO0_pTq2+tS}oP`5HVrx7<XoXF;_'
+    '?yc?j`pNq{h{(-%eAB64z}OWLPF_lX2McX`ep&l{f34Uut7zD;l(;j9vwzwJYpNpJGljNZE_m-R6}gRag1Te61}&(;VN8P@oIP=L'
+    '@%xEO&A85ItSrCK5giSK9L8D{V-*O#W3F7TIz$J_?Yw*}&%b2a>-|v((c?Ch@0m1snP?T<LyC}z55<yhg+ke8M2?+Ywr(#Z==Z<('
+    'yaBbzG?<J*aD6m)i=oeJG_;lO3q#fY*b4JStQemovyxM<tbghj0+gF{2o1!@y5+cMa@>}KD*a=`llxmUW#Ja~_^v?WH)^6NLC<&#'
+    'CIjH!Dmz}8%RKYhYrGmT3A%+hPxb|acAHtys<N1cCw^H&DO|0^tJP}0^cXtL2(xPNOnEvTAvW>#b?Qv-0b21jsDqg#)`Cag6gnZ+'
+    'rXrNgOP+Y-%N%h4XnJNDlkBwjJXz9vn8t#(iqaTDA;FH{yoUhL1~NiQC<NFS{g?xj&TXD?1Qr|RGw~n*G&0uSeD*P6Lt#9hgxbYp'
+    '1&tMe^UGr@A=^lYdAFQ08@Yr%A@lDqCr_CL%vc#kfpMHkqyiR0?RTNamwioO>;WkZF-*|OC>OQUaoMS|pul@`NW$`fmZ!x9;(ill'
+    'bW~AcrH;!^RTL&^gUwY%|JNB*`?tPsa#N@=>8*3*&P3w_Mx**W8cc5rYBPRg8JIpi0#JJ7Y}dW?14x5AGg<CtC6`01u~4J$ijtMl'
+    'op#+l^uRDvN;%S8-nHuaF!slLU=9~uu)crm??tG9-6reg*=C4O`&c3Mr~QJ@WFRLYs}u&W-+c`;z!{=+Wzo0`Q1^h{*w&%@GR6{S'
+    '&?Y`{3-%biDU_kc$7&d+B4TVo5~oAMtL$d!uQw6wF?y4^>(`Y*X#iL;!veRdY$3ajMQP*Z&64|TS$wt3M>D*+80;+}{~+zA+0QVX'
+    'y(~(<zt#b$38K;AR{oYt$oLeW7ot83y|p&enQPV1a^|_%NS1sfX$^fCg-5m?(>$rKuTa`wD~c6$g&Ot*WcJwZy_Mdt@^*uNtBm#3'
+    'Q}uoQ%#`%<K?+N}!!cC)L-iLaP-MFMYFF982>mVOpGMkp^IH186t7!gKa(<d)bnJfmzm;>tQQ#Pj7wC;yZ1*{rn4p{YSs6PmlN-M'
+    'MaES|Pn5Ytw4ieQv}^#->o#`2wP9z>exKSD1Y!W{v!aPRM+rDy9~Y|LM2UaBIVT$KAuLCt7RKvk#}nf(JvQ`a^=>-@f6ellC*CJE'
+    'm7!xqc`{Rqy{uTgL532jqFb4{pZS;pY*kt~ta#2sed$A~<d-Q}OR$$K3ZF0QnTKobp;lFz%AT-_QjC1ip7X-q8<d?o!njK6^1AL@'
+    'w!=M)O1ZJpJ_`$Mm9!`15;O9xsSmr#R0Af{9T+cMc^b6D)Z+ZQ{?S0Cq0}~m<k9QzeD9oUy>)gGQqq=pFOizK1bn=)V=^EHEYDnS'
+    '?}(~mC*x?ceHY`+2YMLF_!%xF{r-8~Ck~q@m4PA73)gUbtmWM$$}%2w^W_X%4OQj$ZXp0ND(j8vYi2LPL8!DKWZ!*d-V{!1?aW&b'
+    'fQ(hsRgq4Yl!w=g-=C?%oLE`~X5iANJ{150^g=Lxp$Uf1V<%CKmm9u|+7OqrH@R!!9!l6CrvtmNWPw}c;o~iU@E6=6CC9n1%WmPI'
+    '{UNjJ%F8%uacHWrBvSF%nj_R+&ji8)H*qS9lHbaF<eCm`LVe*ZoXdE9TI<x+4h=Hjf54G4v?XG>ghZyHc_PmeNcyi|E#fI;YG-$u'
+    'G77$N{LCQi3|EU7={+Uca0@fwi-Ej3;5E<4brYN#dJhT43CmXVd^67|&+yc8`G5I-<`{ESv6^MmgGl7fwZDv~%40l*iJ)W7qQkU;'
+    'u1HseRL-tgT$%QKeb{b)Eej6@>pf*uX<HAAw-8F}a4;*iUbH|id$lDTFok<x%|a(Agap!A7OA$$o{b#VioACNu^$FDfuDkCX&N(R'
+    'v4Sp~dm#k2eU=liJ3_Ap*OaM3W~cVeM~=D6kSU9$L^IlnYxO-FoZ~U%1exSvW&G}1h4pxPtwzp=`r3(W1)|SQuyj&1WwApY`-W7h'
+    '(5?hI_#?h)`NYKzJ7*bFDeN{H=$nr4WCgX2jI;w<IA;uG9jeprN~t#h7jyVzaNp}z*6Q~1BwVok0I8<(Tu%g;UPiqywAGwjJP0uq'
+    '%CED>0I4dZ610jLOPCP&LxVUg=-B4(XaQYikpX8ly;uTtYO*=`^w1<<9&~(+$px+ITWVV29`@*~^^HeJke!T<$2D^LN6>Phai;q6'
+    '$U(T;9)C4*h{cwb%t&h5OB%ErOb;axi3SMe)iYOXhpSO*V$6;$QDMeezCpp1jD_)-p4u4`3b0C-W5?e>s>|xfB=derG<xX;M+*VC'
+    'Uv{MS9;($FJIEJ)!<Td(WWqc8MsmMs#kGFwd+vQyQ`!%Rl%=vEs;onoNkFHPOYqO?IOR9OqR9fQl$FhB9nNifYTxgW8P&o#i2~|8'
+    'lQX1<;&k+fZ7K^ZYK}O_&;v6@&iK`vqgCN1awNFYP^mPST4gin{wA1*?l3-CznD(Nx7gA$R@|7cDuBK_bG(|7b(11AiqmHdbPu7}'
+    '9hiKjH#}XR!rosF1+>Yy6BRzh%&)STfT5B+QY{rJ3k9PChRQdaxY~t49MthMPaHAS5LEoXt(^^y<+u%mPc(-9B_1Y6$=y>QdlqXt'
+    '&%kS2Kr&dMfoEHmDHd6*LRH(<!AgWs_}W@_$z*KKw>@vfRmwhHG@hdV3Q4|esZ^9KolDdoC1(Lw;Vdo?>UKq4`BICxs_Sr_#yl?8'
+    '2Kzuw09GgzBX>3zW);>WutMGs7nRO%Zl3R|G3_(15?oDuz&b{G^}#D89Zr3OPy+af&cE+&A)>90GJ}F=qAq^sYtMse6b@g5Z9Lx&'
+    'rL;Q?M)3#N2KK^QG11U#A<F8b03zjWcMvfc3>x80+T}BcLOxwJH}`1zG^h1#H_$GIci2*B&ohL4hP>R|f>Vcy6Efy`*Di>_3_*6o'
+    '#Hlg@zhb9~;YhszbCsKYyI@4Zg0P?E<W;0}u73MzrazaibPPS)vTF$f7YNBd&TTeg>%m1zCqBM5Om2ZFYqxD{u;P?@EpP{P?2La#'
+    'qW?v9G*t)#7|P^oyA~n9J<vr*pk}QOJvYKV3@FLka)T1}5_z;65ZEXgD-5imTr{JX8@`6xmwVecRG(^o#iD3;7!a&EYZ2<Dl^$fa'
+    'APEmw+)WKff%SDh+3w(8Qv`$#+?-$8&bc|o)x|pC+_H4h`s8W>*cnqI42htrF><?57`xGxfvVeIGTzz^*c&=?6i%Ab9V(Zrg{frV'
+    'uCiHxNRH!SZ#P+w_rUmBO~zyp-pQw<x548<-<K|t{=WLQbvWa~k@c`jt8g#wIJZPt*oWRaLTk%k{<eq{apA(mdm>hj9_>u|B8)-C'
+    '&umi}V}4)SZFjg(iKN>#x2nvdL~amF4~9Y+hT|odM|(ZsLbxNu5WP>v#M7nORVksE?kAh}echMdq}ZdM^z|AtC+*tUtp}Yb^p147'
+    'Y)^to#D(LSl?mUBh@16vL28J-CRd-Yu!weT?1&aCgB&_1lv6nof5m%1n=*T=o8Cp<_JyA@<R7NC;6Aw9ZbrDT$8~4Gss0_wZfjdk'
+    'aRHIcPce#s691Ylf=If&3Uj$YJD5+l`vpYeLvPCDVd{@y!v>1X*~jLy4-&N}SBrpgHGBniS};l!bbTOnwb?m3jmmd<bhQW=u}HyQ'
+    'ko+WWDbiQCCqC<$|Bki)`f3pxLM?%NpmeVU_3=M00h=hTOl@8i%f7u@zZ*3(TGfR^4^I3HC@>@4+=m-SSNpyi+3(nj2}N9{o>7lD'
+    'H^|-15U$05K~>9m@?epzn6b20iiBchvDjTBG^~W2=>{%pztaiPFXP2f2L2N*ipnWS33k_?d9d^j;rBZoMqQlqj=n~*^Sgy3HoZ@e'
+    'W84h<td~m=<yskD!01$|<%qxvuhubXa&&@VvRz9s&H}ke05`IWhRkQS*siL~ZD)AuI;Cyf5=3aXP!3FFbW|AH1y>Cpxy?Xqd-OG5'
+    'L7Y-01Hv#tagH6t6}Frq3&0%Q*tOsmDL#B{SQbD_Xy@D(1~D+Bq7ltxhCPWVA-yp-`ckHvnKA4+(jc9M!X+p6fKL`TA~PszwChpN'
+    '6BG{K;}v>hDX`?Ac)ldG_B*&%q0uuZ0|@S|Mr(T@&ESM$%r(_*8#;nGUB_^mLHmELG2<Xw?u?5u<g?mKR!YAEahcSnF)5zVRXN8M'
+    '>NUu|A&*L?SN7dPkGG&Rvmu(Jr%i!B2!zAxsm}&|J+%0rWSRXA!wE!GJYrm>*m@A;rcX*IzSfZhtozG!yWe3rg;-<@M`o^C5$@vh'
+    'Rry?mWs#)n-&3Oc9fm^%8lMgP`;<6eC&-#_OEmaqdE2b$cfhV6G=3-wx|v#z{XW-so>?KdFc|wJjR_$RU0C>wn05E)KID`>I;V)S'
+    'cQl;qt|z|YI+hh{b$F_C)C-zHPbs_I2<41zVdwvV9oDmMTUKW5n-dlZ$ga$wbgDgB_8R8svWt!t%wxukO7k40)!j|NRjJl(G3E^5'
+    '*h=m?m4Bu<)}?^pesK&}Od;;RFM%sjUz^dP#4{HC6E{0>f9Pu)m{Ilq{d7#ffpt|Gs{%=1-5YT8;xHggq+Qq*&lL9_o#z*RCBfTO'
+    'fv9^2S^|Q{2nI47jQaGs>-aK;UkH}YD)A|L&jN$|BbvlI<xTql6T`39cYKzA9IgU~*=BYR$`-(0VtOyR`Iz!@0n8_tivs%;)Pz=b'
+    '3YHbBz5L0Xg)SII{UJZNRutIRZimgUFQxVsl|?4v`fjkvCan)HRWIIiedNMjvp3=(is_p~C6M9bU@P@t(~QpsX%l^Yn1jZrU+aY='
+    'rbSosgES1vTdyM1_zdfqT-WQIND5<6U80Bx92g`h&};Y}$B&N)u3`#?Pj2I1fOHfQap`D8&I)E}53UuGnL{^@f8vioTR9I;Q?c!U'
+    'c?x$pD!m-w9=8aNvA~9>6jC+T!}Fp7mEfbnOvt<5?S*vtbCMGfX_Z_QV!)8gJ#Ch4T!Vbcd6>t<OU>K?FzVzer`2&I5X&IRda}VH'
+    'tYcP<o|MsO;LMM9e-JSWCVVvA`je}LIW{}+btlv|7}n>+f?6WfE#VqEfAeKoXxss~dU#J@;<HlzZsmV%(*{ydQ@d=9KF?>)pLZcF'
+    'k}f#`8hw3y$4jV=DWP0gw`qxndlmL=%h2O3)J|Cprr>BT=2r(g-3+7wW6LizPR1P*lL`IA!E3D|TbtvAn_?IeI$B@IdmF#35aBqy'
+    '=0FEDIj_~C=*Xbx%q<{IVoy%WIQKSjO=(JBy8fs4U1OadInd;d=ZwSBw$~is8Uy(&yFLVC_wyptXfSannWZAWZCmyT;vn`;=;~Tk'
+    'MeYDz&`sd>>fkJG$(|fz<tmt@C1uoHY4ixzWB`YRy$r(%%$m0+SGxc+Dx6Aopb;tKv&+Pn0v(@MM|$CV5t(s=%*wHR-bu%g(UKYC'
+    'g1?J%tLZ_ee&%bxi(Y4B#u<$iQHQT(IuKiIcKMhcbS~$}w`~zLATzKMk}?IsO<Nbr<U(TyuX#geW$pU1f;}2MN~FIk<l7ZWy)GN3'
+    '{CK%^rTwJ{|N6bphz*f!%8V4wnWNbv1ghDG!~c%`-;=9FS$?+*X*ll!NprBcR_+BZ1KJ=X@-=vwA8{G;#)w|8>@z`W#U>o8gi|{P'
+    '<)lt(P#;__M?VJwK+QrhGuJbK!SZQTbM7mgz`h<_t3)$rn|&fj(Dj2+m>=N))an&95*`5$u2rKCJVz^9s1udi6%1*Y00Qb76HCPP'
+    'j=MEK12b31O;qC$Cv9gIAEPt6wA+N|ZmGRw9?Xx(jQp`Jgm`tv8?&#GP3m^M@EF%B?@rtK5v~1!)<Wf5x1p3t8DtPAY(OYD0)+!1'
+    'uWh$*PI253PJ1p53`^3Fvd6!Ig-|@96cZg+eo3jF_ieb=P^n?$#&V9XYL)zp=>aS~a@n;A7BhgUgc3cngw?i1S}`g;?itDy*POfV'
+    'Ac8o4OZ$3F1Sv7%4zQ}y9&ysK3m88MY56j}r}vuRX?tgE1%bxI^>t#SEzr(<`gfmRM0Rfa>ey*eKA0s?4l<*2%1necEayityheK2'
+    'U;tCWdSRy!EG2y;+r_Sw9;~zD$;;<$k*K=RNrsD}-&*HH49yVTK*H}Ruh%)yypt_4B-jlD1)XHk<xF{^9)9RHGBUI2`@yn#CsDEv'
+    'cSVItp#KOH6YC%s)So)#NBo|*eN;2{o|=$b_TjePOLRzu`sM^jLT_qeAphm6uZXCGiW&NM)<Rkr5Q%_`D|Bhc&%Q0bMKu%Z2a68y'
+    'U}}3s;fI89d&f9ZZ$+ozzAzv4Obmmj=^6|egXW757v9fG(o<5F^NT^%c?atXge<pmN4#qUn|C5UJuti~7Y&VVhwJ}?y;_R?PXVj6'
+    'i;|5#Mx*rHDKNFZZ36}f*blsZrcYw$meRZ|1O=2It8|@w<xvWI=25|t^(jt0vUe;lsvn~&x12QUFn4@%wSLwPs3XI>GptBk9F}#9'
+    '>xK3Ca>3<CF|9<6?qVp(Cs?~>#SR$Zi~%gr-Aa$1Y=%Lfh3q&5WChU~1#hW4GNGLHR0T4@ldG)=s(u=Gy4afK!m<B{|DVzS{knv_'
+    'KI1oGwAz*P;xib$f!*ZE-G5d=f!e<3qOOnF&6M2g(<gnSniAP$SQF6YLh!NtmC*X_wMytece)@@XkAp+&i%VOs36hy1?C6x+=DND'
+    'eMEHga8D|9J77u2R$Dqc56cYWB+q=Oy1hOkI{grIc3fhG8Ar6lt%qPHqTq02m4m(Pz^{*pE**tV!O|;jc#zmx1qhshnNV7Vp;_zo'
+    '!5a@5&H=eXXBBFR@CaMTqN(OscL^&t`nKntQAOGN;e|wAzd520a>Zp*(FnJjUlirnEl^V$qi<!Ri@eH=sDS}2INkWBy&k4tx4Myt'
+    'eUQs3iG^Jl-md{6mC{uj=-(@<tQ$~<u&TM^GF2sfl7h!`@~?T+?CQ94+XF|aR-l0|%#K$|QKC8*s(h2SA0)!J?7ejZ)vC@mhWm7>'
+    '!qIkK21CU-!6ZQ1vi?HyW8EqDFE2{t(}X}o@K_nB9xBEzEw^xRZu=g%MWU?vC=#RXf@|kpRutzu?k~vccANdtF6(iMG9#>4U6k!2'
+    'Qjt*rXR1I6fL6Jh?b~MK!VMNIV2XY6ZCP|yO_Qt*<D|wcSl@MeM2&x)V5ttLiqUa7*FgRN9&~c*5JRD^jYs<|IFoQ(q4C|(L&JaM'
+    'yzIrv5|qfb>sw$ZzI<Yf!nDwjg^K8{ri=exM^p>~`gEh4?^R*f9RkB?+6Q7OBc~LYiG)uVy>go_AlkN_RxYlRx(-Hr5Z|qZdq7oc'
+    'q74sKbOnQw?;rVsz?29nBS4yg-cP(*WvGNyKBLw8=xQ}oQ}L=t6$#Q^%Ta_7b&x`N-_Po`@l!6rSMp$P5J^SM1R-8s6gxUuB2z^*'
+    'ueYvX>qg}NAf>KYgG}#f=jcqPB|_qQG)j%7?uz1Pu-3s(owA;y8sj7*G6<-{QS(i-+wv2nafWM4ASvs4^rJ`*mmH<^wH=20zhqRK'
+    '^4hoPD<Z2*7||2slM)4E8KKQ1K~5cvUA&thvX9tKH=sqOVn5s-%^TUVJqKk&pE$l@RbljdLXv%icwk0K$kouP!pq_Oo-+zhI;U|Q'
+    '%21QbgR7NrwPwns9l#V?=V#^Rsy&c?m{Ih*^Y=bo_7TuwGVZ5tU)Ba1o560*+`b~=K#1_<%ROZuAsx&fdeZnHLmg~qnF*!*K%d5W'
+    'jQ>xayS7xA9r3Yi9R3ho2}5ZHj~%iZ4dLGEc(R#B6eVUHONT|l6FAq%^<n_o-~lzN26@|p&#2#}1?4MY9s-5ua0>{hP4Cy$+$}$N'
+    '-itt`!Vz;n1!22%7B+BMtwq*};z6Iywmq+1Os0#gm?N0Wh-tWmJX}<Xcr{XcSGBM^m<P40U=54cj{;}FH;JC4i=HcX2N{!>tB@}u'
+    'af+8Va5=9<`#DVe0!8|QXU;_UuCFY5wlS{9`*vBQVKZ2mu|Z0&irU1}^0HEGcc$D6+@*I=CPRv6dVf8BTzSVrx>$?wB$7w_Z9CRV'
+    '?(gFm;H*TL59%dATK-nrqYo{5wk3!0Om#7!u)<V44VVTJ!G5Ao8if0H*@(~Fb!;gUcK6T{)EBX8RFEawyQIhWTsOOO)usiAL)~P`'
+    'afbQJKOI_FnJ^k{dd=p^<<@2JYGEa*pQFfU7b{xY_jI~CJIHKXEV-DrDF-0eOF!(D8QPu<nktkICcpCB7)&D0Q|QJ51AQQxF+pBJ'
+    '@N4pk_e_dd@}t)r5#2nLX<KU5G7=u4!Ibfsf@L-aY?fwi-!liGhv2VX??e}A)gPIH(@mJWWmLb%?|E8wH}IyX0#4H3nl&(o{BH<g'
+    'bP8g%JiJ;9u+qsVOsygcy8@KKBTnEIk?cl_U-zBUC6uX-h5L|ME?$pVac7f$vHCSpogKT*s1m~00a4XhgN`*?pmB}^VE`ze#%$J)'
+    'r`x7=h)zw060vZUVm7Ko`O++F?g5!8l#gjoQqnW112au!y@@$-q!<1QuAd8p4A{Wxpwp1w&9T??5!eBkUCRv_l>~B*eLE;EiCHS-'
+    'z@gE$Z<{OU3+9*yqn+Meid|9rEPvv1P_7VxN=7Q*b4t%wyQt<SXl5usV_I<D-04s%4uxPcSL~B<Z+7?j7HYf&v@-=`8<GV<OfMg_'
+    'AAIZ*s%h(G+e>co78E^&w#s0i1s)s{NL61SR)I*J&L>OWV`UCXVNuGNXu!^h+lgfzP4iLp&~w*{k4tS($E1%!Lc9wJpdrx23@^uZ'
+    'c{dz?zJVFfECivEQ6EYUL$bj3$5oec5IQ?A%dzKMxFA3*kWm82)R@oB2fRf1@~}kkLY-~91-pRIWj@#{kfqe<i~t#5sF+LPH85T}'
+    '--TF{VrR26ok{|sSUck?C^2+%zV7_kuaQT%+9hA2NTxUrzDK1XAP?%pI2#s>7T;+Ugj*=_7J8-UK)So2Ifr0VCrqH?XRWPwf*j!<'
+    '>cwza!48K}p^g!z1`^gmjlQdOH|Kjdz8UTzL_AbrD1>*WyUL1jUrAh{A=f*CvUNOp@jYIRmbJE#u)(4p9LX<Sr5VBuwT8^$<<}N4'
+    'AdjrXq@jJ!FyTeSOvp&*J9-=_gUq%q@&;rG@6m@(rp_820_T=88P>x2ZFw%2E<5n$U95N)WHiiM=y0Wz9}+8$L46>IETh9zwylK4'
+    '(1Ung(?>rshYC(}iaiX|YWulKbReI9pXXd6UGc#nCj2@RqcN9+=x<EA=%2TaCE+G=jQHKXEv&M3fh(n(AlK4aKuIK}`Y5%#AVatF'
+    '!EQ$zI&xo`CF(RHGEJ(Uww*5#E;jmM<W(snNgToHfuj}DW~o=>RM>V8EoM6%bT%`!>lCL;_2#pa#|F~rWn=6qmz*y#v)wTv&lod='
+    'd+6SLRz?J0Z@i>Tg_{@`hYSpMwdM?zrxF*UD8sg<eJ4Ow+t_yQluMPrAT%|rQ$J!CJRSPjDL;DqZ1BD9TZwhWSX%SS$;13!JdYTA'
+    'Wgr1JNL0Ii8vy_F-~R#40O7X'
+)
+
+SECTION_COLUMNS = ['section','sketch','origin_x_mm','origin_y_mm','origin_z_mm','rotation_qx','rotation_qy','rotation_qz','rotation_qw','degree','periodic','knots','multiplicities','pole_count']
+POINT_COLUMNS = ['section','pole','x_mm','y_mm','z_mm','weight']
+
+def tell(s):
+    App.Console.PrintMessage('[HANDLE CLEAN] '+str(s)+'\n')
+
+def fail(s):
+    raise RuntimeError('[HANDLE CLEAN] '+str(s))
+
+def a1(col,row):
+    col+=1
+    name=''
+    while col:
+        col,r=divmod(col-1,26)
+        name=chr(65+r)+name
+    return name+str(row)
+
+def fmt(v):
+    if isinstance(v,float): return format(v,'.17g')
+    return str(v)
+
+def bs_from_ref(sections, points):
+    d={int(s['section']):s for s in sections}
+    p={i:[] for i in d}
+    for rec in points:p[int(rec['section'])].append(rec)
+    ret=[]
+    for i in sorted(d):
+        s=d[i]
+        poles=sorted(p[i],key=lambda rec:int(rec['pole']))
+        if len(poles)!=int(s['pole_count']):fail('Bad reference pole count')
+        b=Part.BSplineCurve()
+        b.buildFromPolesMultsKnots(
+            [App.Vector(float(v['x_mm']),float(v['y_mm']),float(v['z_mm'])) for v in poles],
+            [int(x) for x in s['multiplicities'].split(';')],
+            [float(x) for x in s['knots'].split(';')],
+            bool(int(s['periodic'])),int(s['degree']),
+            [float(v['weight']) for v in poles])
+        place=App.Placement(App.Vector(float(s['origin_x_mm']),float(s['origin_y_mm']),float(s['origin_z_mm'])),
+            App.Rotation(float(s['rotation_qx']),float(s['rotation_qy']),float(s['rotation_qz']),float(s['rotation_qw'])))
+        ret.append((b,place))
+    return ret
+
+def collect_from_active():
+    source=App.ActiveDocument
+    if source is None:return None
+    loft=source.getObject('OuterLoft')
+    if loft is None or not hasattr(loft,'Sections') or len(loft.Sections)!=31:return None
+    source.recompute()
+    out=[]
+    for sk in loft.Sections:
+        if sk.GeometryCount != 1 or sk.TypeId!='Sketcher::SketchObject':
+            fail('All exterior profiles must have one Sketcher curve')
+        b=sk.Geometry[0]
+        if not hasattr(b,'getPoles') or not b.isClosed():
+            fail('Outer section '+sk.Name+' is not a closed B-spline')
+        out.append((b,sk.Placement))
+    tell('Using 31 cross-sections from your CURRENT open FreeCAD document: '+source.Label)
+    return out
+
+def reference_sections():
+    data=json.loads(zlib.decompress(base64.b85decode(''.join(REF_B85))).decode('utf-8'))
+    tell('Using ROUNDED CROWN v2 geometry, two lofts, finger pads, sculpted waist and round base')
+    return bs_from_ref(data['sections'],data['points'])
+
+def add_sketch(doc,name,curve,placement,label):
+    sk=doc.addObject('Sketcher::SketchObject',name)
+    sk.Label=label
+    sk.Placement=placement
+    sk.addGeometry(curve,False)
+    return sk
+
+def make_inner_sketch(doc,outer_sk,i,wall):
+    bs=outer_sk.Geometry[0]
+    lo=float(bs.FirstParameter);hi=float(bs.LastParameter)
+    pts=[bs.value(lo+(hi-lo)*k/28.0) for k in range(28)]
+    xmin=min(p.x for p in pts);xmax=max(p.x for p in pts)
+    ymin=min(p.y for p in pts);ymax=max(p.y for p in pts)
+    rx=(xmax-xmin)*0.5;ry=(ymax-ymin)*0.5
+    if rx < wall+2 or ry < wall+2:
+        fail('Outer section %s too narrow to inset %g mm'%(outer_sk.Label,wall))
+    cx=(xmin+xmax)*0.5;cy=(ymin+ymax)*0.5
+    sx=(rx-wall)/rx; sy=(ry-wall)/ry
+    values=[App.Vector(cx+(p.x-cx)*sx,cy+(p.y-cy)*sy,0) for p in pts]
+    curve=Part.BSplineCurve()
+    curve.interpolate(Points=values, PeriodicFlag=True)
+    if not curve.isClosed():fail('Open inner curve at '+outer_sk.Label)
+    z=outer_sk.Placement.Base.z
+    return add_sketch(doc,'Inner_%02d'%i,curve,outer_sk.Placement,'Inner %02d | z=%g mm'%(i,z))
+
+def create_sheet(doc,name,headers,rows):
+    sh=doc.addObject('Spreadsheet::Sheet',name)
+    sh.Label=name
+    for c,header in enumerate(headers):sh.set(a1(c,1),header)
+    for i,row in enumerate(rows,2):
+        for c,value in enumerate(row):sh.set(a1(c,i),fmt(value))
+    try:
+        sh.setStyle('A1:'+a1(len(headers)-1,1),'bold','add')
+        for c in range(len(headers)):
+            sh.setColumnWidth(a1(c,1)[:-1],150 if c not in (11,12) else 380)
+    except Exception:pass
+    return sh
+
+def make_spreadsheets(doc, sections):
+    sr=[];pr=[]
+    for i,sk in enumerate(sections):
+        bs=sk.Geometry[0]
+        p=sk.Placement.Base;q=sk.Placement.Rotation.Q
+        poles=bs.getPoles();weights=bs.getWeights()
+        sr.append([i,sk.Name,p.x,p.y,p.z,q[0],q[1],q[2],q[3],bs.Degree,
+            int(bs.isPeriodic()),';'.join(fmt(float(v)) for v in bs.getKnots()),
+            ';'.join(str(int(v)) for v in bs.getMultiplicities()),len(poles)])
+        for j,pt in enumerate(poles):pr.append([i,j,pt.x,pt.y,pt.z,weights[j]])
+    create_sheet(doc,'HandleSections',SECTION_COLUMNS,sr)
+    create_sheet(doc,'HandlePoints',POINT_COLUMNS,pr)
+    sh=doc.addObject('Spreadsheet::Sheet','HandleSettings')
+    for row,(key,value) in enumerate([
+        ('Parameter','Value'),('Wall_Nominal_mm',WALL_MM),('Seam_Y_mm',SEAM_Y),
+        ('Cavity_min_Z_mm',CAVITY_MIN_Z),('Cavity_max_Z_mm',CAVITY_MAX_Z),
+        ('Screw_holes','None'),('Button_holes','None'),('Source','Actual sketches at creation time')
+    ],1):
+        sh.set('A'+str(row),key);sh.set('B'+str(row),fmt(value))
+    return len(sr),len(pr)
+
+def make_unique_path():
+    os.makedirs(OUTPUT_DIR,exist_ok=True)
+    dest=os.path.join(OUTPUT_DIR,FILE_STEM+'.FCStd')
+    k=2
+    while os.path.exists(dest):
+        dest=os.path.join(OUTPUT_DIR,FILE_STEM+'_'+str(k)+'.FCStd')
+        k+=1
+    return dest
+
+
+def rows_from_shapes(source_shapes):
+    sr=[]; pr=[]
+    for i,(bs,placement) in enumerate(source_shapes):
+        xyz=placement.Base; q=placement.Rotation.Q
+        poles=list(bs.getPoles()); weights=list(bs.getWeights())
+        if len(poles)!=len(weights):fail('Source B-spline weights mismatch')
+        sr.append([i,'OSection_%02d'%i,xyz.x,xyz.y,xyz.z,q[0],q[1],q[2],q[3],
+            bs.Degree,int(bs.isPeriodic()),
+            ';'.join(fmt(float(v)) for v in bs.getKnots()),
+            ';'.join(str(int(v)) for v in bs.getMultiplicities()),len(poles)])
+        for j,pt in enumerate(poles):
+            pr.append([i,j,pt.x,pt.y,pt.z,weights[j]])
+    return sr,pr
+
+
+def load_existing_sheet_rows(source_doc):
+    if source_doc is None:return None
+    sh_s=source_doc.getObject('HandleSections')
+    sh_p=source_doc.getObject('HandlePoints')
+    if sh_s is None or sh_p is None:return None
+    if sh_s.TypeId!='Spreadsheet::Sheet' or sh_p.TypeId!='Spreadsheet::Sheet':
+        fail('Spreadsheet objects have wrong type')
+    for c,h in enumerate(SECTION_COLUMNS):
+        if str(sh_s.get(a1(c,1))).strip()!=h:fail('Bad HandleSections header '+h)
+    for c,h in enumerate(POINT_COLUMNS):
+        if str(sh_p.get(a1(c,1))).strip()!=h:fail('Bad HandlePoints header '+h)
+    source_doc.recompute()
+    sections=[[sh_s.get(a1(c,r)) for c in range(len(SECTION_COLUMNS))] for r in range(2,33)]
+    try: total=sum(int(float(s[13])) for s in sections)
+    except Exception as e:fail('Cannot read HandleSections: '+str(e))
+    if total<100 or total>10000: fail('Invalid pole total '+str(total))
+    points=[[sh_p.get(a1(c,r)) for c in range(len(POINT_COLUMNS))] for r in range(2,total+2)]
+    tell('Using CURRENT embedded spreadsheet coordinates: %d poles'%total)
+    return sections,points
+
+
+def seed_data_from_active():
+    tell('Starting from thin-rim controller with shallow curved rocker underside (31 sections, 899 poles)')
+    return rows_from_shapes(reference_sections())
+
+def already_has_red_preset(doc):
+    if doc is None:return False
+    st=doc.getObject('HandleSettings')
+    if st is None:return False
+    try:
+        return str(st.get('B9')).strip() in ('red_front_v1', PROFILE_PRESET)
+    except Exception:return False
+
+
+def apply_front_silhouette_to_rows(sections, points):
+    # Copy the rows; NEVER change the existing source .FCStd or its spreadsheets.
+    sr=[list(v) for v in sections]
+    pr=[list(v) for v in points]
+    by_id={int(float(q[0])):[] for q in sr}
+    for p in pr:by_id[int(float(p[0]))].append(p)
+    modified=0
+    for sec in sr:
+        idx=int(float(sec[0]))
+        z=round(float(sec[4]),3)
+        if z not in FRONT_X_TARGET: continue
+        delta=FRONT_X_TARGET[z]-FRONT_X_BASE[z]
+        rr=by_id[idx]
+        lo=min(float(p[2]) for p in rr)
+        hi=max(float(p[2]) for p in rr)
+        if hi-lo<3:fail('Invalid cross-section pole spread at z=%s'%z)
+        for p in rr:
+            x=float(p[2]); t=max(0.0,min(1.0,(hi-x)/(hi-lo)))
+            p[2]=fmt(x+delta*t**1.3)
+            modified+=1
+    tell('Applied red front-profile preset to %d control poles (including zero-move poles)'%modified)
+    return sr,pr
+
+
+# Coordinate map defines cross-section width and a planar-like contact zone,
+# while preserving every existing pole's Y and the spline knot/multiplicity data.
+# The point spreadsheet remains the master input AFTER this one-time preset.
+COMPACT_TARGET = {
+ 0:(-24.0,49.0),3:(-28,55),7:(-32,57),12:(-32,57),16:(-29,54),
+ 20:(-25,49),24:(-20,39),29:(-17,31),36:(-16,28),
+ 45:(-15,27),55:(-15,27),65:(-15,27),73:(-16,27),80:(-17,26),
+ 87:(-19,24),94:(-21,22.4),101:(-22,21.5),111:(-22,21.5),
+ 121:(-22,21.5),132:(-22,21.5),140:(-22,21.5),
+ 147:(-26.5,25.5),155:(-38,26),161:(-63,27),166:(-67,28),
+ 171:(-64,28),176:(-55,25),180:(-42,22),183:(-27,17),185:(-12,5),185.7:(-5,0)
+}
+COMPACT_OLD_Z = [0,3,7,12,16,20,24,29,36,45,55,65,73,80,87,94,
+                 101,111,121,132,140,147,155,161,166,171,176,180,183,185,185.7]
+COMPACT_FLAT = {80:0.0,87:0.25,94:0.72,101:1.0,111:1.0,121:1.0,132:1.0,
+                140:0.84,147:0.30,155:0.0}
+
+def already_has_compact_preset(doc):
+    if doc is None: return False
+    st=doc.getObject('HandleSettings')
+    if st is None: return False
+    try:return str(st.get('B9')).strip()==PROFILE_PRESET
+    except Exception:return False
+
+def apply_compact_140_to_rows(sections,points):
+    if len(sections)!=31:fail('The compact preset requires the original 31 profile stations')
+    sr=[list(v) for v in sections]
+    pr=[list(v) for v in points]
+    groups={i:[] for i in range(31)}
+    for p in pr:groups[int(float(p[0]))].append(p)
+    old_max=max(float(s[4]) for s in sr)
+    if old_max<140 or old_max>220:
+        fail('Compact 140 preset expects a source model roughly 186 mm high. Current max is %g'%old_max)
+    scale=139.7/old_max # OCC loft overshoot ~0.25 mm so total exterior is approx 139.95 mm.
+    for s in sr:
+        i=int(float(s[0]));key=COMPACT_OLD_Z[i]
+        front_target,rear_target=COMPACT_TARGET[key]
+        ps=groups[i]
+        lo=min(float(p[2]) for p in ps);hi=max(float(p[2]) for p in ps)
+        if hi-lo<4:fail('Section %d has too little depth'%i)
+        affine=(rear_target-front_target)/(hi-lo)
+        shift=front_target-affine*lo
+        strength=COMPACT_FLAT.get(key,0.0)
+        for p in ps:
+            x=affine*float(p[2])+shift
+            y=float(p[3]);
+            if strength>0:
+                d=abs(y)
+                forward=max(0.0,min(1.0,(front_target+12.0-x)/7.0))
+                if d<=15.5:blend=1.0
+                elif d<20.5:
+                    u=(20.5-d)/5.0;blend=u*u*(3-2*u)
+                else:blend=0.0
+                x+=strength*forward*blend*((front_target+0.04)-x)
+            p[2]=fmt(x)
+            p[4]=fmt(float(p[4])*scale)
+        s[4]=fmt(float(s[4])*scale)
+    tell('Compact preset: loft height about 140mm; 43-44mm middle X depth; flat front for two finger buttons')
+    return sr,pr,scale
+
+def read_generated_sheets(doc):
+    ss=doc.getObject('HandleSections'); ps=doc.getObject('HandlePoints')
+    sections=[];points=[]
+    for r in range(2,33):
+        s=[ss.get(a1(c,r)) for c in range(len(SECTION_COLUMNS))]
+        sections.append(s)
+    total=sum(int(float(s[13])) for s in sections)
+    for r in range(2,total+2):
+        points.append([ps.get(a1(c,r)) for c in range(len(POINT_COLUMNS))])
+    return sections,points
+
+
+def curves_from_sheet_rows(srows,prows):
+    # No curve construction from the old Sketcher geometry: ONLY from spreadsheet cell values.
+    if len(srows)!=31:fail('Expected exactly 31 sections')
+    groups={i:[] for i in range(len(srows))}
+    for row in prows:
+        idx=int(float(row[0]))
+        if idx not in groups:fail('Unknown point section %s'%str(row[0]))
+        groups[idx].append(row)
+    result=[]
+    for i,s in enumerate(srows):
+        if int(float(s[0]))!=i:fail('Sections not sequential at '+str(i))
+        rows=sorted(groups[i],key=lambda v:int(float(v[1])))
+        total=int(float(s[13]))
+        if len(rows)!=total:fail('Missing poles in section %d'%i)
+        if [int(float(v[1])) for v in rows]!=list(range(total)):
+            fail('Pole order invalid in section %d'%i)
+        p=[App.Vector(float(v[2]),float(v[3]),float(v[4])) for v in rows]
+        w=[float(v[5]) for v in rows]
+        if any(not math.isfinite(a) or a<=0 for a in w):fail('Invalid B-spline weights')
+        if any(not math.isfinite(a) for v in p for a in (v.x,v.y,v.z)):
+            fail('Nonfinite control pole coordinate')
+        knots=[float(q) for q in str(s[11]).split(';') if q.strip()]
+        mults=[int(q) for q in str(s[12]).split(';') if q.strip()]
+        if len(knots)!=len(mults):fail('Invalid knot data in section %d'%i)
+        curve=Part.BSplineCurve()
+        curve.buildFromPolesMultsKnots(p,mults,knots,bool(int(float(s[10]))),int(float(s[9])),w)
+        t=App.Vector(float(s[2]),float(s[3]),float(s[4]))
+        q=[float(s[k]) for k in (5,6,7,8)]
+        pl=App.Placement(t,App.Rotation(q[0],q[1],q[2],q[3]))
+        result.append((curve,pl))
+    return result
+
+
+def load_setting_from_old(source_doc,cell,default):
+    try:
+        sh=source_doc.getObject('HandleSettings')
+        if sh:return float(sh.get(cell))
+    except Exception:pass
+    return default
+
+
+def build():
+    # The exported FreeCAD spreadsheet is the canonical input, NOT geometry sampled from a STEP.
+    # The refined source contains all final pole coordinates already;
+    # NEVER reapply the old compact/red mapping or overwrite a source file.
+    srows,prows=seed_data_from_active()
+    wall=WALL_MM
+    seam=SEAM_Y
+    zmin=CAVITY_MIN_Z
+    zmax=CAVITY_MAX_Z
+    doc=App.newDocument('Joystick_Handle_Spreadsheet_Master')
+    try:
+        tell('Creating SPREADSHEET MASTER before drawing any profiles...')
+        create_sheet(doc,'HandleSections',SECTION_COLUMNS,srows)
+        create_sheet(doc,'HandlePoints',POINT_COLUMNS,prows)
+        settings=doc.addObject('Spreadsheet::Sheet','HandleSettings')
+        for r,(key,value) in enumerate([
+            ('Parameter','Value'),('Wall_Nominal_mm',wall),('Seam_Y_mm',seam),
+            ('Cavity_min_Z_mm',zmin),('Cavity_max_Z_mm',zmax),
+            ('Screw_holes','None'),('Button_holes','None'),
+            ('Data_source','HandlePoints and HandleSections (edit then run rebuild)'),
+            ('Front_Profile_Preset',PROFILE_PRESET),('Split_plane','XZ / Y=Seam_Y_mm'),
+            ('Target_total_height_mm',140.0),('Target_middle_depth_max_mm',45.0),
+            ('Front_button_area','Two shallow finger landing areas; no holes'),
+            ('Base_Diameter_mm',70.0),('Bottom_Rocker_Radius_mm',200.0),('Top_Dome_Radius_mm',115.0),('Base_Top_Z_mm',5.4),('Base_Underside','Shallow convex rocker; radius 200 mm, central contact')
+        ],1): settings.set('A'+str(r),key); settings.set('B'+str(r),fmt(value))
+        create_sheet(doc,'ButtonGuides',
+            ['finger','Z_center_mm','X_front_nominal_mm','Y_center_mm','suggested_button_diameter_mm','comment'],
+            [['Index finger',99.0,-24.0,-10.0,9.0,'Guide only, offset left of the Y=0 seam; no hole'],
+             ['Middle finger',67.0,-18.9,-10.0,9.0,'Guide only, offset left of the Y=0 seam; no hole']])
+        doc.recompute()
+        readsections,readpoints=read_generated_sheets(doc)
+        source_shapes=curves_from_sheet_rows(readsections,readpoints)
+        tell('Read %d control poles from embedded spreadsheet cells'%len(readpoints))
+        sections=[]
+        for i,(curve,place) in enumerate(source_shapes):
+            sections.append(add_sketch(doc,'OSection_%02d'%i,curve,place,
+                'O%02d: spreadsheet-driven at creation'%i))
+        doc.recompute()
+        lower=doc.addObject('Part::Loft','LowerLoft')
+        lower.Sections=sections[:28];lower.Solid=True;lower.Ruled=False;lower.Closed=False
+        lower.Label='Main ergonomic body loft | O00-O27'
+        crown=doc.addObject('Part::Loft','CrownLoft')
+        crown.Sections=sections[27:];crown.Solid=True;crown.Ruled=False;crown.Closed=False
+        crown.Label='Rounded upper crown loft | O27-O30'
+        doc.recompute()
+        pretrim=doc.addObject('Part::Fuse','OuterPreTrim')
+        pretrim.Label='B-spline loft master before crown/base envelope trimming'
+        pretrim.Base=lower;pretrim.Tool=crown
+        doc.recompute()
+        rocker_ball=doc.addObject('Part::Sphere','BottomRockerEnvelope')
+        rocker_ball.Label='Curved oval underside | spherical radius 200 mm'
+        rocker_ball.Radius=200.0
+        rocker_ball.Placement.Base=App.Vector(0,0,200.0)
+        lowertrim=doc.addObject('Part::Common','BottomCurvature')
+        lowertrim.Base=pretrim;lowertrim.Tool=rocker_ball
+        dome_ball=doc.addObject('Part::Sphere','TopDomeEnvelope')
+        dome_ball.Label='Slim soft upper dome | spherical radius 115 mm'
+        dome_ball.Radius=115.0
+        dome_ball.Placement.Base=App.Vector(-17,0,25.0)
+        outer=doc.addObject('Part::Common','OuterLoft')
+        outer.Label='FINAL OUTER MASTER = lofts intersected with soft top & bottom domes'
+        outer.Base=lowertrim;outer.Tool=dome_ball
+        doc.recompute()
+        if outer.Shape.isNull() or not outer.Shape.isValid() or len(outer.Shape.Solids)!=1:
+            fail('Outer Loft failed from spreadsheet data')
+        inner_sections=[]
+        for sk in sections:
+            z=sk.Placement.Base.z
+            if zmin-0.01<=z<=zmax+0.01:
+                inner_sections.append(make_inner_sketch(doc,sk,len(inner_sections),wall))
+        doc.recompute()
+        inner=doc.addObject('Part::Loft','InnerLoft')
+        inner.Label='Inner loft (nominal XY inset, not exact surface-normal thickness)'
+        inner.Sections=inner_sections;inner.Solid=True;inner.Ruled=False;inner.Closed=False
+        doc.recompute()
+        # Top-roof safety: a loft is valid even when the cavity cuts through
+        # the exterior. Verify containment explicitly and shorten the cavity
+        # until its cap is fully enclosed. Leave the outer profile untouched.
+        while True:
+            if inner.Shape.isNull() or not inner.Shape.isValid() or len(inner.Shape.Solids)!=1:
+                fail('Invalid inner loft')
+            protrusion=inner.Shape.cut(outer.Shape).Volume
+            if protrusion <= MAX_OUTSIDE_VOLUME_MM3:break
+            if len(inner_sections)<=3:
+                fail('The cavity penetrates the exterior even after shortening; inspect edited profiles')
+            discarded=inner_sections.pop()
+            tell('Roof guard: removing inner top at z=%g, cavity overflow %g mm^3'%(
+                discarded.Placement.Base.z,protrusion))
+            inner.Sections=list(inner_sections)
+            doc.recompute()
+            doc.removeObject(discarded.Name)
+            doc.recompute()
+        zmax_used=inner_sections[-1].Placement.Base.z
+        settings.set('B5',fmt(zmax_used))
+        doc.recompute()
+        hollow=doc.addObject('Part::Cut','HollowMaster')
+        hollow.Base=outer;hollow.Tool=inner
+        doc.recompute()
+        if hollow.Shape.isNull() or not hollow.Shape.isValid() or len(hollow.Shape.Solids)!=1:
+            fail('Hollow master failed')
+        # XZ splitting plane: Y<seam is LEFT; Y>=seam is RIGHT.
+        # Both box dimensions are wider than the entire handle envelope.
+        fbox=doc.addObject('Part::Box','LeftSplitBox')
+        fbox.Length=220;fbox.Width=110+seam;fbox.Height=220
+        fbox.Placement.Base=App.Vector(-110,-110,-10)
+        rbox=doc.addObject('Part::Box','RightSplitBox')
+        rbox.Length=220;rbox.Width=110-seam;rbox.Height=220
+        rbox.Placement.Base=App.Vector(-110,seam,-10)
+        left=doc.addObject('Part::Common','LeftShell')
+        left.Label='LEFT — no holes / no bosses';left.Base=hollow;left.Tool=fbox
+        right=doc.addObject('Part::Common','RightShell')
+        right.Label='RIGHT — no holes / no bosses';right.Base=hollow;right.Tool=rbox
+        doc.recompute()
+        for obj in (inner,hollow,left,right):
+            if obj.Shape.isNull() or not obj.Shape.isValid() or len(obj.Shape.Solids)!=1:
+                fail('Not a valid single CAD solid: '+obj.Name)
+        gp=doc.addObject('App::DocumentObjectGroup','OuterSketches');gp.Group=sections
+        gp.Label='31 sketches — rebuilt from HandlePoints'
+        gi=doc.addObject('App::DocumentObjectGroup','InnerSketches');gi.Group=inner_sections
+        gi.Label='%d capped inner sections — regenerated from outer curves'%len(inner_sections)
+        # Make the spreadsheet master relationship explicit in document metadata.
+        try:
+            doc.addProperty('App::PropertyString','MasterData','Design','Input source')
+            doc.MasterData='HandlePoints + HandleSections; use 02_Rebuild_Rocking_Base_From_Spreadsheet.FCMacro'
+        except Exception:pass
+        for obj in doc.Objects:
+            try:obj.ViewObject.Visibility=False
+            except Exception:pass
+        left.ViewObject.Visibility=True;right.ViewObject.Visibility=True
+        left.ViewObject.ShapeColor=(.25,.46,.73);right.ViewObject.ShapeColor=(.37,.40,.44)
+        try:
+            Gui.activeDocument().activeView().viewAxonometric()
+            Gui.activeDocument().activeView().fitAll()
+        except Exception:pass
+        target=make_unique_path()
+        doc.recompute()
+        doc.saveAs(target)
+        tell('SUCCESS: saved '+target)
+        tell('%d outer curves and %d poles from spreadsheets, %d inner curves'%(
+            len(sections),len(readpoints),len(inner_sections)))
+        tell('LEFT/RIGHT SEAM, SLIM CAPS AND GENTLY CURVED ROCKING BASE: inner top z=%g mm; max outer z=%g mm'%(zmax_used,max(sk.Placement.Base.z for sk in sections)))
+        tell('Edit HandlePoints/HandleSections, then run 02_Rebuild_Rocking_Base_From_Spreadsheet.FCMacro.')
+        return doc
+    except Exception:
+        tell('Build failed; current FreeCAD document may be incomplete. No source document was overwritten.')
+        raise
+
+build()

@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+"""Export edits made by dragging FreeCAD B-spline poles back to HandlePoints.
+
+Run in FreeCAD Python console with LEFT/RIGHT spreadsheet-master document open:
+ exec(open('/path/to/03_Copy_Dragged_Sketches_To_Spreadsheet.FCMacro',encoding='utf-8').read())
+
+CAUTION: The sketch geometries become the source for this command and replace
+spreadsheet pole values. If the spreadsheet has newer edits, do NOT run this;
+run the REBUILD macro instead.
+"""
+import os,shutil
+import FreeCAD as App
+
+def fail(msg):raise RuntimeError('[HANDLE SKETCH EXPORT] '+str(msg))
+def addr(col,row):
+    n=col+1;txt=''
+    while n:n,r=divmod(n-1,26);txt=chr(65+r)+txt
+    return txt+str(row)
+def fmt(x):return ('%.17g'%float(x)) if isinstance(x,float) else str(x)
+
+def main():
+    doc=App.ActiveDocument
+    if doc is None:fail('Open your LEFT/RIGHT spreadsheet-master FCStd')
+    outer=doc.getObject('OuterLoft')
+    sections=doc.getObject('HandleSections')
+    points=doc.getObject('HandlePoints')
+    if not outer or not sections or not points:fail('Missing OuterLoft or embedded spreadsheets')
+    sketches=list(outer.Sections)
+    if len(sketches)!=31:fail('Expected 31 sketches')
+    old_total=0
+    for row in range(2,33):
+        old_total+=int(float(sections.get('N'+str(row))))
+    data_sections=[];data_poles=[]
+    for i,sk in enumerate(sketches):
+        if sk.GeometryCount!=1:fail('Sketch %s contains multiple geometries'%sk.Name)
+        bs=sk.Geometry[0]
+        if not hasattr(bs,'getPoles') or not bs.isClosed():fail('Invalid B-spline in '+sk.Name)
+        poles=list(bs.getPoles());weights=list(bs.getWeights());base=sk.Placement.Base;q=sk.Placement.Rotation.Q
+        data_sections.append([i,sk.Name,base.x,base.y,base.z,q[0],q[1],q[2],q[3],bs.Degree,int(bs.isPeriodic()),
+                 ';'.join(fmt(x) for x in bs.getKnots()),';'.join(str(int(x)) for x in bs.getMultiplicities()),len(poles)])
+        for j,p in enumerate(poles):data_poles.append([i,j,p.x,p.y,p.z,weights[j]])
+    if old_total !=len(data_poles):
+        fail('Pole count changed (%d -> %d). Export cancelled to avoid stale sheet rows.'%(old_total,len(data_poles)))
+    if doc.FileName:
+        dest=os.path.splitext(doc.FileName)[0]+'_Before_Sketch_To_Sheet.FCStd'
+        if not os.path.exists(dest):shutil.copy2(doc.FileName,dest)
+    doc.openTransaction('Copy Sketcher B-spline points into HandlePoints')
+    try:
+        for row_i,row in enumerate(data_sections,2):
+            for col_i,value in enumerate(row): sections.set(addr(col_i,row_i),fmt(value))
+        for row_i,row in enumerate(data_poles,2):
+            for col_i,value in enumerate(row): points.set(addr(col_i,row_i),fmt(value))
+        doc.recompute()
+        doc.commitTransaction()
+    except Exception:
+        doc.abortTransaction()
+        raise
+    if doc.FileName: doc.save()
+    App.Console.PrintMessage('[HANDLE] Exported %d poles from 31 sketches into embedded HandlePoints.\n'%len(data_poles))
+    App.Console.PrintMessage('[HANDLE] Run 02_Rebuild_Left_Right_From_Spreadsheet.FCMacro to update both shells.\n')
+main()

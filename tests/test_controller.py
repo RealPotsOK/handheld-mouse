@@ -1,0 +1,145 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from gesture_game.app import create_app
+from gesture_game.config import Settings
+from gesture_game.controller import (
+    FRAME_SIZE,
+    ControllerFrame,
+    ControllerFrameError,
+    ControllerState,
+    FrameParser,
+    SerialControllerReader,
+    crc8,
+    decode_payload,
+    encode_frame,
+)
+
+
+def frame(sequence=1, device_us=5_000, angle=(0, 0, 0), buttons=0, **changes):
+    values = {
+        "buttons": buttons,
+        "still": False,
+        "imu_ready": True,
+        "sequence": sequence,
+        "device_us": device_us,
+        "angle_mdeg": angle,
+        "accel_mg": (0, -20, 1010),
+    }
+    values.update(changes)
+    return ControllerFrame(**values)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_crc8_matches_firmware_polynomial():
+    assert crc8(b"123456789") == 0xF4  # CRC-8/SMBUS check value
+
+
+def test_frame_round_trip_and_rejections():
+    original = frame(sequence=65_535, device_us=2**32 - 1, angle=(-1, 2**31 - 1, -(2**31)), buttons=0b1010)
+    encoded = encode_frame(original)
+    assert len(encoded) == FRAME_SIZE
+    assert FrameParser().feed(encoded) == [original]
+
+    payload = bytearray(encoded[3:-1])
+    payload[0] = 1
+    with pytest.raises(ControllerFrameError, match="version"):
+        decode_payload(bytes(payload))
+    payload[0] = 2
+    payload[1] |= 0x10  # SCROLL, the fifth button, is valid.
+    assert decode_payload(bytes(payload)).buttons & 0x10
+    payload[1] |= 0x20
+    with pytest.raises(ControllerFrameError, match="reserved"):
+        decode_payload(bytes(payload))
+
+
+def test_parser_resynchronises_across_noise_split_chunks_and_bad_crc():
+    first, second = encode_frame(frame(1)), encode_frame(frame(2, buttons=1))
+    corrupt = bytearray(encode_frame(frame(3)))
+    corrupt[10] ^= 0xFF
+    stream = b"boot text\r\n\xa5" + first + bytes(corrupt) + second
+    parser = FrameParser()
+    decoded = []
+    for index in range(0, len(stream), 7):
+        decoded += parser.feed(stream[index : index + 7])
+    assert [item.sequence for item in decoded] == [1, 2]
+    assert parser.crc_errors >= 1
+
+
+def test_state_activates_computes_rates_and_expires():
+    clock = Clock()
+    state = ControllerState(enabled=True, timeout_ms=250, activation_frames=3, clock=clock)
+    seen = []
+    state.add_listener(lambda item, rates, now: seen.append(rates))
+
+    for index in range(3):
+        clock.now += 0.005
+        # 50 millidegrees per 5 ms on X is 10 deg/s.
+        state.receive(frame(index, device_us=5_000 * index, angle=(50 * index, 0, -25 * index), buttons=1))
+    snapshot = state.snapshot()
+    assert snapshot["link"] == "ACTIVE"
+    assert snapshot["button_states"]["GAZE"] is True
+    assert snapshot["gyro_dps"] == [10.0, 0.0, -5.0]
+    assert len(seen) == 1  # Listeners only hear active frames.
+
+    clock.now += 0.3
+    snapshot = state.snapshot()
+    assert snapshot["link"] == "STALE"
+    assert snapshot["buttons"] == 0
+    assert state.live_frame() is None
+
+
+def test_state_counts_gaps_ignores_duplicates_and_handles_wraparound():
+    state = ControllerState(enabled=True, activation_frames=1, clock=Clock())
+    state.receive(frame(65_534, device_us=2**32 - 5_000, angle=(2**31 - 100, 0, 0)))
+    state.receive(frame(65_534))  # duplicate
+    state.receive(frame(1, device_us=5_000, angle=(-(2**31) + 100, 0, 0)))  # skipped 65535 and 0
+    snapshot = state.snapshot()
+    assert snapshot["sequence"] == 1
+    assert snapshot["sequence_gaps"] == 2
+    assert snapshot["gyro_dps"][0] == pytest.approx(20.0)  # 200 mdeg across 10 ms
+
+
+def test_api_reports_disabled_controller_by_default():
+    reader = SerialControllerReader(ControllerState(enabled=False), discover=list)
+    app = create_app(Settings(), start_pipeline=False, controller_reader=reader)
+    with TestClient(app) as client:
+        assert client.get("/api/controller").json()["link"] == "DISABLED"
+        assert client.get("/api/input").json()["controller"]["enabled"] is False
+        assert client.post("/api/controller/recalibrate").status_code == 409
+
+
+def test_ble_notification_splits_payloads_and_matches_devices():
+    from gesture_game.controller import (
+        BLE_SERVICE_UUID,
+        ble_device_matches,
+        encode_frame,
+        split_ble_payloads,
+    )
+
+    frames = [
+        ControllerFrame(
+            buttons=index, still=False, imu_ready=True, sequence=index, device_us=5000 * index,
+            angle_mdeg=(index, -index, 0), accel_mg=(0, 0, 1000),
+        )
+        for index in range(3)
+    ]
+    payloads = b"".join(encode_frame(frame)[3:-1] for frame in frames)
+    assert split_ble_payloads(payloads) == frames
+    assert split_ble_payloads(payloads[:40]) == frames[:1]  # A truncated tail is ignored.
+    corrupt = bytearray(payloads)
+    corrupt[26] = 99  # Unknown version in the second payload.
+    assert split_ble_payloads(corrupt) == [frames[0], frames[2]]
+
+    assert ble_device_matches(None, [BLE_SERVICE_UUID.upper()], None)
+    assert ble_device_matches("GestureGame-A626", [], None)
+    assert not ble_device_matches("Keyboard", [], None)
+    assert ble_device_matches("GestureGame-A626", [], "gesturegame-a626")
+    assert not ble_device_matches("GestureGame-0001", [BLE_SERVICE_UUID], "GestureGame-A626")

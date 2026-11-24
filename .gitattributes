@@ -1,0 +1,7 @@
+button-handler/docs/cads/*.zip filter=lfs diff=lfs merge=lfs -text
+button-handler/docs/cads/**/*.FCStd filter=lfs diff=lfs merge=lfs -text
+button-handler/docs/cads/**/*.step filter=lfs diff=lfs merge=lfs -text
+button-handler/docs/cads/**/*.zip filter=lfs diff=lfs merge=lfs -text
+button-handler/docs/cads/*.FCStd filter=lfs diff=lfs merge=lfs -text
+button-handler/docs/cads/*.step filter=lfs diff=lfs merge=lfs -text
+button-handler/docs/cads/**/*.stl filter=lfs diff=lfs merge=lfs -text

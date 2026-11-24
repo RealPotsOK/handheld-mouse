@@ -1,0 +1,6 @@
+PASS implemented source AND topic OR, canonical deduplication, and empty-topic All selection
+PASS late older-timestamp admission appends without moving old positions; Recent uses publication batch time
+PASS later priority membership, gap protection, score-drop stability, and newer-catalog coverage
+PASS separate segment selection and internal order; For You is not a global descending sort
+PASS proposed conjunction model: independent prefix preserves the previously hidden gap
+Five disclosure scenarios passed; no production code or persistent feed data changed.

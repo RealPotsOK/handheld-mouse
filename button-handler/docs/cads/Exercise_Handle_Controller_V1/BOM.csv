@@ -1,0 +1,15 @@
+Item,Qty,Example / specification,Purpose,Status
+ESP-01S module,1,ESP8266 2.4-GHz Wi-Fi module,Wireless sender,Select actual module and header dimensions
+PCF8574 chip or small 3.3-V breakout,1,8-bit I2C GPIO expander,Read 5 buttons,Check 3.3-V pullups and board size
+Tactile momentary pushbutton,5,6 x 6 mm or similar,4 finger + 1 top thumb,Verify plunger travel and forces
+Protected 1S LiPo cell,1,Maximum nominal envelope 28 x 7 x 45 mm,Power,Select actual cell capacity size and protection
+3.3-V buck-boost regulator,1,500mA peak or higher verified,Stable ESP power,Check PCB size and current peaks
+1S LiPo USB-C charger,1,Charge current chosen for battery,Charge battery off or use power path,Check exact charger and connector size
+3.3-V pullup resistors,4,4.7k I2C x2 plus 10k boot reset as required,Boot and I2C signals,May already be integrated on modules
+Capacitors,3,0.1uF + 10uF + bulk 100-470uF as required,ESP supply decoupling,Select based on board regulator stability
+Slide power switch,1,Small power-rated SPST,Disconnect power,Verify slot size
+Wrist strap,1,Soft lightweight wrist lanyard,Exercise safety,Pass through molded rear lug
+M2 case screws,4,Length determined by assembled posts,Secure case halves,Fit test required
+3D-printed front and back shells,2,PETG or PLA fit prototype,Ergonomic enclosure,CAD complete fit check required
+3D-printed button plungers,5,4 finger plus 1 thumb,Tactile finger surfaces,CAD complete mechanical travel needs validation
+USB UART programmer,1,3.3 V logic supply and UART,Flash/debug ESP-01,External development tool only

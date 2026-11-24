@@ -1,0 +1,313 @@
+{
+  "version": "v1",
+  "organized_on": "2026-10-09",
+  "status": "Drafted; not filed",
+  "original_file_count": 38,
+  "file_count_excluding_manifest": 39,
+  "scope": "Current application package and all retained research inputs; only navigation and tool paths changed.",
+  "preserved_application_sources": [
+    "canadian-application/sources/description.md",
+    "canadian-application/sources/claims.md",
+    "canadian-application/sources/abstract.md"
+  ],
+  "preserved_pdf_count": 12,
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 2578,
+      "sha256": "8e832414c3ff9a213067d7ba6033a2b0dec98c673b3916830a2ddceebcb5de18",
+      "original_sha256": "d7a1571de3b7afe907b592c1f50dba157c963bb62a69a6f00b4c3ea749bff604",
+      "unchanged_from_original": false
+    },
+    {
+      "path": "canadian-application/README.md",
+      "bytes": 7475,
+      "sha256": "a96ff6f7b0b64d96992f94ae03cc1b9745810bee26f41d5a2d9c6440c4b06863",
+      "original_sha256": "862c57086e7a91e0210960049b86cc9bb1f134fb77cf154e6279f0e71a76b305",
+      "unchanged_from_original": false
+    },
+    {
+      "path": "canadian-application/pdfs/abstract.pdf",
+      "bytes": 2542,
+      "sha256": "7bdbb561f35bd01e5b0155fd6133f2d9f061778baa6639cc7d2c56430805e8be",
+      "original_sha256": "7bdbb561f35bd01e5b0155fd6133f2d9f061778baa6639cc7d2c56430805e8be",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/abstract.pdf"
+    },
+    {
+      "path": "canadian-application/pdfs/claims.pdf",
+      "bytes": 10017,
+      "sha256": "c6c7fe002690383cccfa5390f3a23e25e1f165ee68a3b2e11851202752decbf5",
+      "original_sha256": "c6c7fe002690383cccfa5390f3a23e25e1f165ee68a3b2e11851202752decbf5",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/claims.pdf"
+    },
+    {
+      "path": "canadian-application/pdfs/description.pdf",
+      "bytes": 59988,
+      "sha256": "e7dd25ec2310c8e0ddc3a05d919746a8e7af965d5735e32990f7573f638504d1",
+      "original_sha256": "e7dd25ec2310c8e0ddc3a05d919746a8e7af965d5735e32990f7573f638504d1",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/description.pdf"
+    },
+    {
+      "path": "canadian-application/pdfs/drawings.pdf",
+      "bytes": 15807,
+      "sha256": "099b28c43a34fc52b6cb2dbe23641d4f7579b77ef878540b0094336e9d79d132",
+      "original_sha256": "099b28c43a34fc52b6cb2dbe23641d4f7579b77ef878540b0094336e9d79d132",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/drawings.pdf"
+    },
+    {
+      "path": "canadian-application/pdfs/review-copy.pdf",
+      "bytes": 88516,
+      "sha256": "8664ddbc277c6096fa5d9e56a8525256e5e57b8ddf12eabc5747c7baf51ac212",
+      "original_sha256": "8664ddbc277c6096fa5d9e56a8525256e5e57b8ddf12eabc5747c7baf51ac212",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/review-copy.pdf"
+    },
+    {
+      "path": "canadian-application/qa/comparative-evidence.json",
+      "bytes": 8002,
+      "sha256": "5acb1451a06676f9d335154c48da2b64e07d743ceae30c61661402ce55a4d709",
+      "original_sha256": "5acb1451a06676f9d335154c48da2b64e07d743ceae30c61661402ce55a4d709",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "canadian-application/qa/comparative-evidence.txt",
+      "bytes": 8218,
+      "sha256": "3fd2e6c369ed1d4d1d072d4583c75fb484f5fefaff1bdec9b4fcc7b2591eeb1b",
+      "original_sha256": "3fd2e6c369ed1d4d1d072d4583c75fb484f5fefaff1bdec9b4fcc7b2591eeb1b",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "canadian-application/qa/feed-disclosure-scenarios.txt",
+      "bytes": 565,
+      "sha256": "a3a3bccbb448a529f1ebb7fa93d85474f8afcda2e4680db1328062b29e1e075f",
+      "original_sha256": "a3a3bccbb448a529f1ebb7fa93d85474f8afcda2e4680db1328062b29e1e075f",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "canadian-application/qa/feed-evidence.txt",
+      "bytes": 2472,
+      "sha256": "c8207686404d30e56cd713e31d4c41c4c120d436b2ecbc1f5539b6f30087596f",
+      "original_sha256": "c8207686404d30e56cd713e31d4c41c4c120d436b2ecbc1f5539b6f30087596f",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "canadian-application/qa/layout-checks.json",
+      "bytes": 7234,
+      "sha256": "7215c504c4243f7a5adc46e42cd2789526665773429cd8444c610a43db3e1c55",
+      "original_sha256": "7215c504c4243f7a5adc46e42cd2789526665773429cd8444c610a43db3e1c55",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "canadian-application/qa/verification.json",
+      "bytes": 1764,
+      "sha256": "29c2dabf9f464f8f2cfb8af7f9fce4fa03a3f2a95b194416e5fc3ab89fc3bf97",
+      "original_sha256": "29c2dabf9f464f8f2cfb8af7f9fce4fa03a3f2a95b194416e5fc3ab89fc3bf97",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "canadian-application/sources/abstract.md",
+      "bytes": 1090,
+      "sha256": "0d65e276dbed3235765228a5c6fd527a5048d5d8697d8a42ad82ba4e51b56eee",
+      "original_sha256": "0d65e276dbed3235765228a5c6fd527a5048d5d8697d8a42ad82ba4e51b56eee",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/abstract.md"
+    },
+    {
+      "path": "canadian-application/sources/claims.md",
+      "bytes": 12145,
+      "sha256": "9ff9453a8e88b856a15897f32966c4a0eba3fa77145cd1d52458a3c8c86f45fe",
+      "original_sha256": "9ff9453a8e88b856a15897f32966c4a0eba3fa77145cd1d52458a3c8c86f45fe",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/claims.md"
+    },
+    {
+      "path": "canadian-application/sources/description.md",
+      "bytes": 71099,
+      "sha256": "5973acb76ead88d03bf307f755e49aebbd8648a46ca0812925a8a27e2ecccd05",
+      "original_sha256": "5973acb76ead88d03bf307f755e49aebbd8648a46ca0812925a8a27e2ecccd05",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/description.md"
+    },
+    {
+      "path": "canadian-application/supporting/claim-support.md",
+      "bytes": 6929,
+      "sha256": "e4fd47b86c4981d67aeb980e75d487ef1d6ea5cf7bd0acecee196a7c7c480cc9",
+      "original_sha256": "c153ea1fd26917e98b1fbc7299e4624d88241d7c444c83da241bb04a3b476bb3",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/claim-support.md"
+    },
+    {
+      "path": "canadian-application/supporting/comparative-benchmark.md",
+      "bytes": 7600,
+      "sha256": "993f83e3c2ba4bcc8cc9fa580ba8fb9ecc7a45ab995071e1f64c9ead74f76544",
+      "original_sha256": "d42d359e935cd28095fedd5a0265e4bf95d721dfa30d547e97dce7042eb1f99b",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/comparative-benchmark.md"
+    },
+    {
+      "path": "canadian-application/supporting/evidence-and-prior-art.md",
+      "bytes": 12614,
+      "sha256": "1deeba97f5eb2081666e33c77ed6084410e1e5cd3990a431084217a2a6ec2074",
+      "original_sha256": "6dd72ef336da43eabc6e7ac8c1820ad9148e2393c4a9726c85669bcef8299449",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/evidence-and-prior-art.md"
+    },
+    {
+      "path": "canadian-application/supporting/feed-disclosure-audit.md",
+      "bytes": 9512,
+      "sha256": "a7b50c60a28aae48a67f1a5d6fc595cd941e85e67e829ed769ada6316d219545",
+      "original_sha256": "1b4d5105dbb1b13447c451ca7a2f2f6176839387d12a580a78ad96185933e936",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/feed-disclosure-audit.md"
+    },
+    {
+      "path": "canadian-application/supporting/filing-details.md",
+      "bytes": 3664,
+      "sha256": "bcbdc18c83788344affb797b43aaf4caabef949a63434bafa31bcfddb9879a38",
+      "original_sha256": "bcbdc18c83788344affb797b43aaf4caabef949a63434bafa31bcfddb9879a38",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/filing-details.md"
+    },
+    {
+      "path": "canadian-application/supporting/prior-art-operation-matrix.md",
+      "bytes": 8700,
+      "sha256": "eb377f66889fed90a6ba997fd5b341ce12ad255625fd99242d9e7f0faca9bc3b",
+      "original_sha256": "eb377f66889fed90a6ba997fd5b341ce12ad255625fd99242d9e7f0faca9bc3b",
+      "unchanged_from_original": true,
+      "relocated_from": "canadian-application/prior-art-operation-matrix.md"
+    },
+    {
+      "path": "canadian-application/tools/build_package.py",
+      "bytes": 22369,
+      "sha256": "9fdf451351822c56612c8f5b009fdd268859efed77185e119a5e9f5f78ade8a2",
+      "original_sha256": "f57af86204c96818dcfdcfc3994b546778d207f91088faa643c48e46114f5929",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/build_package.py"
+    },
+    {
+      "path": "canadian-application/tools/compare-consumption-state.mjs",
+      "bytes": 18740,
+      "sha256": "fcd7fdb09892b7668943ec863008e0a4b81f981509923fc7d95599010448ce21",
+      "original_sha256": "136c65f86122f30f42d2170890e85e8e6b9c58bb8fd947d202d558b548a3d3e2",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/qa/compare-consumption-state.mjs"
+    },
+    {
+      "path": "canadian-application/tools/verify-feed-disclosures.mjs",
+      "bytes": 7094,
+      "sha256": "a29fed2f3a95226b44ec274d6e1fc10d4bec19c3cf4c0ea0bb5e8bcef5b9c5a8",
+      "original_sha256": "13252a79b53b7eb484807048289f11ff9a1c34432dc7a8e31a63a925b48c81d2",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/qa/verify-feed-disclosures.mjs"
+    },
+    {
+      "path": "canadian-application/tools/verify-package.py",
+      "bytes": 7948,
+      "sha256": "cd6f5179d2ad4e9a3b00ae1d23fe8a2ebda48fd1aedd3dc0f348d23698da4664",
+      "original_sha256": "b6a9e0b0e843f57e6a69c14d49d05c67cc9b1daceb8f9ca45670e618d8c8539b",
+      "unchanged_from_original": false,
+      "relocated_from": "canadian-application/qa/verify-package.py"
+    },
+    {
+      "path": "raw/Deep Prior-Art Assessment_ Advantages of the Deferred Cross-Queue Cursor Method.pdf",
+      "bytes": 192645,
+      "sha256": "73a7691f66bef43ad3ea10992263700327afc60e126efa8ce27bc7e2957f44ec",
+      "original_sha256": "73a7691f66bef43ad3ea10992263700327afc60e126efa8ce27bc7e2957f44ec",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/Kafka Prior Art vs. the Proposed Multi-Queue Cursor Consumption-Tracking Method.pdf",
+      "bytes": 191191,
+      "sha256": "0928953f60f7ca979a24d4d2e005e3c5edaf0133c289c35e2caf0c1ffe6c8efb",
+      "original_sha256": "0928953f60f7ca979a24d4d2e005e3c5edaf0133c289c35e2caf0c1ffe6c8efb",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/Multi-Queue Cursor-Based Consumption Tracking_ Prior-Art and Patentability Assessment.pdf",
+      "bytes": 309213,
+      "sha256": "21932fd58f4260f471e73a552aeca981ed2ebfb5bfdd914c08c30d8b1430bab5",
+      "original_sha256": "21932fd58f4260f471e73a552aeca981ed2ebfb5bfdd914c08c30d8b1430bab5",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/Multi_Queue_Cursor_Patent_Invention_Disclosure_2026.pdf",
+      "bytes": 164799,
+      "sha256": "428e65c2c0e990511fe084f09e0eb9adbf5d0215030456fe9c057b501ab8fb7f",
+      "original_sha256": "428e65c2c0e990511fe084f09e0eb9adbf5d0215030456fe9c057b501ab8fb7f",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/PATENT_REVIEW_2026-10-09.md",
+      "bytes": 15969,
+      "sha256": "8b6518e7dd74a5a508f176a8a68d9ed88e85a8103f456ee5a5e94d37f72d24a5",
+      "original_sha256": "90779e1f8d19495958de9e64e1943c0dba0ece46775ab1df647fc6829e1a403e",
+      "unchanged_from_original": false
+    },
+    {
+      "path": "raw/Patent-Relevant Technical Advantages of Frontend-Driven Multi-Queue End-Cursor Feed Processing.pdf",
+      "bytes": 271070,
+      "sha256": "e3af78bcb42610862c60c1b5558b9c536d035817156d3f493a7986f2a64e1297",
+      "original_sha256": "e3af78bcb42610862c60c1b5558b9c536d035817156d3f493a7986f2a64e1297",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/README.md",
+      "bytes": 2615,
+      "sha256": "1ad6f8cdc91ebfcf8beadc018ea135c5ffad4c87404da50599d4233b8903638e",
+      "added_for_organization": true
+    },
+    {
+      "path": "raw/Usenet Xref Prior Art vs. Multi-Queue Cursor-Based Consumption Tracking.pdf",
+      "bytes": 242016,
+      "sha256": "0148cd3622affa5dc5b1b5d373d704e67336255037b16a11b5192dea67a59d85",
+      "original_sha256": "0148cd3622affa5dc5b1b5d373d704e67336255037b16a11b5192dea67a59d85",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/Usenet Xref 现有技术与多队列游标式消费状态追踪：中文翻译、核验与专利审查版.pdf",
+      "bytes": 756504,
+      "sha256": "1cc31b2afcca390b95414725eaf8e6bcfd4d365e43cd1d1147ede25dc79e8fa8",
+      "original_sha256": "1cc31b2afcca390b95414725eaf8e6bcfd4d365e43cd1d1147ede25dc79e8fa8",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/compare.md",
+      "bytes": 16140,
+      "sha256": "59f02687a0240a86956910ecdd5305071fbdecb286840afeffd0178ccaf0a164",
+      "original_sha256": "59f02687a0240a86956910ecdd5305071fbdecb286840afeffd0178ccaf0a164",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/plan_to_avoid_repeatition.md",
+      "bytes": 30836,
+      "sha256": "c6b4fa3bc2da245ccc68734e6f34ffde7df2c207909f664c6c3d2c89fb0782d4",
+      "original_sha256": "c6b4fa3bc2da245ccc68734e6f34ffde7df2c207909f664c6c3d2c89fb0782d4",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/plan_to_avoid_repeatition_v2.md",
+      "bytes": 43500,
+      "sha256": "2b6dcdf73f54003fbedc9a226dba8bcbb34eb610cb5041a81af128c3f44f8993",
+      "original_sha256": "2b6dcdf73f54003fbedc9a226dba8bcbb34eb610cb5041a81af128c3f44f8993",
+      "unchanged_from_original": true
+    },
+    {
+      "path": "raw/plan_to_avoid_repeatition_v3.md",
+      "bytes": 36245,
+      "sha256": "8f12915574b010584607b3c914fbe44a9b088d7e562b6cc1c77f8f0658915720",
+      "original_sha256": "8f12915574b010584607b3c914fbe44a9b088d7e562b6cc1c77f8f0658915720",
+      "unchanged_from_original": true
+    }
+  ],
+  "application_layout": {
+    "sources": "Editable application text",
+    "pdfs": "Separate PDF parts and combined review copy",
+    "supporting": "Filing worksheet and internal analyses",
+    "tools": "Build and verification scripts",
+    "qa": "Recorded evidence and verification results"
+  }
+}

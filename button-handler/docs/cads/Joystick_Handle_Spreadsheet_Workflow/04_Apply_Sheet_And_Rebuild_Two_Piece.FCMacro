@@ -1,0 +1,567 @@
+# -*- coding: utf-8 -*-
+"""Joystick Handle profile spreadsheet round-trip for FreeCAD 1.1.x.
+
+Do not run with system Python. Open your .FCStd in FreeCAD, then run:
+    exec(open('/path/to/02_Rebuild_From_FreeCAD_Spreadsheet.FCMacro',encoding='utf-8').read())
+
+Coordinates: millimetres, B-spline POLES in local sketch X/Y/Z.
+Sections carry full sketch placement, knots, multiplicities and degree.
+
+EXPORT     reads CURRENT Sketcher geometry, creates two native FreeCAD
+           spreadsheets in the FCStd and writes matching CSV files.
+APPLY_SHEET reads edited native FreeCAD spreadsheets and updates sketches.
+APPLY_CSV   reads edited CSV files (Excel/Numbers compatible) and updates
+            sketches, or creates a fresh master document if none is open.
+
+This does NOT automatically regenerate 2-piece cavity and screw bosses.
+Run Joystick_Handle_Two_Piece_From_Existing.FCMacro after applying edits.
+"""
+import os
+import csv
+import math
+import FreeCAD as App
+import Part
+import Sketcher
+try:
+    import FreeCADGui as Gui
+except ImportError:
+    Gui = None
+
+RUN_MODE = 'APPLY_SHEET'
+DATA_FOLDER = None # Default: folder named Joystick_Handle_Spreadsheet_Data beside your saved FCStd
+
+SECTION_COLUMNS = ['section','sketch','origin_x_mm','origin_y_mm','origin_z_mm',
+                   'rotation_qx','rotation_qy','rotation_qz','rotation_qw',
+                   'degree','periodic','knots','multiplicities','pole_count']
+POINT_COLUMNS = ['section','pole','x_mm','y_mm','z_mm','weight']
+SHEET_SECTIONS = 'HandleSections'
+SHEET_POINTS = 'HandlePoints'
+FILE_SECTIONS = 'Joystick_Handle_Sections.csv'
+FILE_POINTS = 'Joystick_Handle_Points.csv'
+
+
+def log(message):
+    App.Console.PrintMessage('[HANDLE POINTS] ' + str(message) + '\n')
+
+def abort(message):
+    raise RuntimeError('[HANDLE POINTS] ' + str(message))
+
+def addr(col, row):
+    n = col + 1
+    s = ''
+    while n:
+        n, r = divmod(n-1, 26)
+        s = chr(65+r) + s
+    return s + str(row)
+
+def string(v):
+    if isinstance(v, float):
+        return format(v, '.17g')
+    return str(v)
+
+def floats_join(items):
+    return ';'.join(format(float(v), '.17g') for v in items)
+
+def ints_join(items):
+    return ';'.join(str(int(v)) for v in items)
+
+def parse_floats(value):
+    return [float(k.strip()) for k in str(value).split(';') if str(k).strip()]
+
+def parse_ints(value):
+    return [int(k.strip()) for k in str(value).split(';') if str(k).strip()]
+
+def number(x, desc):
+    try: return float(str(x).strip())
+    except Exception: abort('Invalid number in %s: %r' % (desc, x))
+
+def integer(x, desc):
+    a=number(x,desc)
+    if not math.isfinite(a) or abs(a-round(a))>0.0000001: abort('%s must be an integer' % desc)
+    return int(round(a))
+
+def data_dir(doc):
+    if DATA_FOLDER:
+        return os.path.expanduser(DATA_FOLDER)
+    parent = os.path.dirname(doc.FileName) if doc is not None and doc.FileName else os.path.expanduser('~/Downloads')
+    return os.path.join(parent, 'Joystick_Handle_Spreadsheet_Data')
+
+def master_and_sections(doc):
+    if not doc: abort('Open your editable Joystick Handle document first')
+    loft=doc.getObject('OuterLoft')
+    if loft is None or not hasattr(loft, 'Sections'):
+        abort('Cannot find OuterLoft in active document. Run the earlier editable v2 macro first.')
+    sections=list(loft.Sections)
+    if len(sections)<3:
+        abort('OuterLoft has fewer than 3 sections')
+    for sk in sections:
+        if sk.TypeId != 'Sketcher::SketchObject' or sk.GeometryCount != 1:
+            abort('%s is not a sketch with exactly one curve' % sk.Name)
+    return loft,sections
+
+def gather(doc):
+    loft,sketches=master_and_sections(doc)
+    doc.recompute()
+    srows=[];prows=[]
+    for i,sk in enumerate(sketches):
+        bs=sk.Geometry[0]
+        if not hasattr(bs,'getPoles') or not bs.isClosed():
+            abort('%s must contain one closed B-spline curve' % sk.Name)
+        pol=list(bs.getPoles())
+        knots=list(bs.getKnots())
+        mult=list(bs.getMultiplicities())
+        weights=list(bs.getWeights())
+        if len(weights)!=len(pol):
+            abort('Unexpected weights in %s' % sk.Name)
+        t=sk.Placement.Base
+        q=sk.Placement.Rotation.Q
+        srows.append([i,sk.Name,t.x,t.y,t.z,q[0],q[1],q[2],q[3],
+            int(bs.Degree),int(bs.isPeriodic()),floats_join(knots),ints_join(mult),len(pol)])
+        for k,pt in enumerate(pol):
+            prows.append([i,k,pt.x,pt.y,pt.z,weights[k]])
+    return srows,prows
+
+def write_sheet(doc,name,headers,rows):
+    old=doc.getObject(name)
+    if old is not None:
+        if old.TypeId != 'Spreadsheet::Sheet':
+            abort('%s exists but is not a Spreadsheet::Sheet' % name)
+        doc.removeObject(name)
+        doc.recompute()
+    sheet=doc.addObject('Spreadsheet::Sheet', name)
+    sheet.Label=name
+    for col,header in enumerate(headers):
+        sheet.set(addr(col,1),header)
+    for rowno,row in enumerate(rows,2):
+        for col,v in enumerate(row):
+            sheet.set(addr(col,rowno),string(v))
+    try:
+        sheet.setStyle('A1:'+addr(len(headers)-1,1),'bold','add')
+    except Exception:
+        pass
+    return sheet
+
+def write_csv(path,header,rows):
+    with open(path,'w',encoding='utf-8',newline='') as f:
+        w=csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+def export_active():
+    doc=App.ActiveDocument
+    srows,prows=gather(doc)
+    where=data_dir(doc)
+    os.makedirs(where,exist_ok=True)
+    write_csv(os.path.join(where,FILE_SECTIONS),SECTION_COLUMNS,srows)
+    write_csv(os.path.join(where,FILE_POINTS),POINT_COLUMNS,prows)
+    log('Wrote %d sections and %d exact B-spline poles to CSV folder:' % (len(srows),len(prows)))
+    log(where)
+    log('Creating native FreeCAD spreadsheets (may take a little while for ~1,000 poles)...')
+    write_sheet(doc,SHEET_SECTIONS,SECTION_COLUMNS,srows)
+    write_sheet(doc,SHEET_POINTS,POINT_COLUMNS,prows)
+    doc.recompute()
+    log('Created %s and %s in document. Save your FCStd now.' % (SHEET_SECTIONS,SHEET_POINTS))
+
+def read_csv_file(path,headers):
+    if not os.path.isfile(path):
+        abort('Missing CSV: %s. First run the EXPORT macro.' % path)
+    with open(path,'r',encoding='utf-8-sig',newline='') as f:
+        reader=csv.DictReader(f)
+        if list(reader.fieldnames or [])!=headers:
+            abort('Columns do not match in %s. Expected: %r' % (path,headers))
+        return [[r[h] for h in headers] for r in reader]
+
+def read_sheet_rows(doc,name,headers,count):
+    sheet=doc.getObject(name)
+    if sheet is None or sheet.TypeId!='Spreadsheet::Sheet':
+        abort('Missing %s native spreadsheet; run EXPORT first.' % name)
+    for col,h in enumerate(headers):
+        if str(sheet.get(addr(col,1))).strip()!=h:
+            abort('%s header %s does not match. Do not rename columns.' % (name,h))
+    rows=[]
+    for idx in range(count):
+        rownum=idx+2
+        rows.append([str(sheet.get(addr(c,rownum))) for c in range(len(headers))])
+    return rows
+
+def read_from_sheets(doc):
+    master, sketches=master_and_sections(doc)
+    sections=read_sheet_rows(doc,SHEET_SECTIONS,SECTION_COLUMNS,len(sketches))
+    expected=sum(integer(s[-1],'pole_count') for s in sections)
+    points=read_sheet_rows(doc,SHEET_POINTS,POINT_COLUMNS,expected)
+    return sections,points
+
+def check_and_build(section_rows,point_rows):
+    if not section_rows: abort('No sections found')
+    by_id={}
+    for r in section_rows:
+        if len(r)!=len(SECTION_COLUMNS): abort('Malformed section row')
+        i=integer(r[0],'section index')
+        if i in by_id:abort('Duplicate section %d'%i)
+        if not r[1].strip():abort('Missing sketch name in section %d'%i)
+        by_id[i]=r
+    if sorted(by_id)!=list(range(len(by_id))):
+        abort('Section indices must be sequential from zero')
+    groups={i:{} for i in by_id}
+    for r in point_rows:
+        if len(r)!=len(POINT_COLUMNS):abort('Malformed point row')
+        i=integer(r[0],'point section')
+        p=integer(r[1],'point pole')
+        if i not in groups:abort('Point belongs to missing section %d'%i)
+        if p in groups[i]:abort('Duplicate pole %d in section %d'%(p,i))
+        groups[i][p]=r
+    result=[]
+    for i in sorted(by_id):
+        r=by_id[i]
+        count=integer(r[-1],'pole_count')
+        if count<4:abort('Too few B-spline poles for section %d'%i)
+        if sorted(groups[i])!=list(range(count)):
+            abort('Section %d has incomplete or nonsequential poles'%i)
+        deg=integer(r[9],'degree')
+        periodic=bool(integer(r[10],'periodic'))
+        knots=parse_floats(r[11]);mults=parse_ints(r[12])
+        if len(knots)!=len(mults) or len(knots)<2 or sorted(knots)!=knots:
+            abort('Invalid knot/multiplicity data in section %d'%i)
+        poles=[App.Vector(number(groups[i][p][2],'pole x'),
+                          number(groups[i][p][3],'pole y'),
+                          number(groups[i][p][4],'pole z')) for p in range(count)]
+        weights=[number(groups[i][p][5],'weight') for p in range(count)]
+        if not all(w>0 and math.isfinite(w) for w in weights):
+            abort('Bad B-spline weight in section %d'%i)
+        bs=Part.BSplineCurve()
+        try:
+            bs.buildFromPolesMultsKnots(poles,mults,knots,periodic,deg,weights)
+        except Exception as exc:
+            abort('Could not rebuild B-spline %d: %s' % (i,exc))
+        if not bs.isClosed():
+            abort('Section %d is not closed; check pole edits'%i)
+        origin=App.Vector(*(number(r[k],'sketch origin') for k in (2,3,4)))
+        q=[number(r[k],'rotation') for k in (5,6,7,8)]
+        if abs(sum(v*v for v in q)-1.0)>0.0001:
+            abort('Rotation quaternion not unit length in section %d'%i)
+        placement=App.Placement(origin,App.Rotation(q[0],q[1],q[2],q[3]))
+        result.append((r[1].strip(),bs,placement))
+    return result
+
+def apply_rows(section_rows,point_rows,allow_create):
+    plan=check_and_build(section_rows,point_rows)
+    doc=App.ActiveDocument
+    is_new=not doc or not doc.getObject('OuterLoft')
+    if is_new and not allow_create:
+        abort('Open the editable FCStd with OuterLoft first')
+    if is_new:
+        doc=App.newDocument('Joystick_Handle_From_Spreadsheet')
+        log('No active master found; creating new FreeCAD document and exterior loft')
+    else:
+        loft,old_sketches=master_and_sections(doc)
+        if len(old_sketches)!=len(plan):
+            abort('Spreadsheet has %d sections but OuterLoft has %d. Refusing to replace.' % (len(plan),len(old_sketches)))
+        if [s.Name for s in old_sketches]!=[p[0] for p in plan]:
+            abort('Sketch names or their order have changed. Refusing to replace.')
+    doc.openTransaction('Apply handle spreadsheet coordinates')
+    try:
+        newsections=[]
+        for name,bs,placement in plan:
+            if is_new:
+                sk=doc.addObject('Sketcher::SketchObject',name)
+                sk.Label=name+' | spreadsheet master'
+            else:
+                sk=doc.getObject(name)
+                if sk.GeometryCount!=1:
+                    abort('Sketch %s no longer has exactly one curve'%name)
+                # Only old unconstrained B-spline is removed. Any constraints
+                # on that curve may be discarded; export retains geometry only.
+                sk.delGeometry(0)
+            sk.Placement=placement
+            sk.addGeometry(bs,False)
+            newsections.append(sk)
+        if is_new:
+            loft=doc.addObject('Part::Loft','OuterLoft')
+            loft.Sections=newsections
+            loft.Solid=True
+            loft.Ruled=False
+            loft.Closed=False
+        doc.recompute()
+        if loft.Shape.isNull() or not loft.Shape.isValid() or len(loft.Shape.Solids)!=1:
+            abort('OuterLoft invalid after spreadsheet edit. Try less aggressive pole moves.')
+        doc.commitTransaction()
+    except Exception:
+        doc.abortTransaction()
+        doc.recompute()
+        raise
+    for obj in doc.Objects:
+        try:obj.ViewObject.Visibility=False
+        except Exception:pass
+    loft.ViewObject.Visibility=True
+    if Gui is not None:
+        try:
+            Gui.activeDocument().activeView().viewAxonometric()
+            Gui.activeDocument().activeView().fitAll()
+        except Exception:pass
+    log('Applied %d B-spline sketches. OuterLoft is valid. Save as new FCStd.'%len(plan))
+    log('If using the 2-piece housing, now run Joystick_Handle_Two_Piece_From_Existing.FCMacro to rebuild shell and bosses.')
+
+
+def run():
+    if RUN_MODE=='EXPORT':
+        export_active()
+    elif RUN_MODE=='APPLY_SHEET':
+        doc=App.ActiveDocument
+        if doc is None:abort('Open the saved editable FreeCAD document first')
+        doc.recompute()
+        rows1,rows2=read_from_sheets(doc)
+        apply_rows(rows1,rows2,False)
+    elif RUN_MODE=='APPLY_CSV':
+        doc=App.ActiveDocument
+        folder=data_dir(doc)
+        rows1=read_csv_file(os.path.join(folder,FILE_SECTIONS),SECTION_COLUMNS)
+        rows2=read_csv_file(os.path.join(folder,FILE_POINTS),POINT_COLUMNS)
+        apply_rows(rows1,rows2,True)
+    else:
+        abort('Unknown RUN_MODE: %s' % RUN_MODE)
+
+run()
+
+
+# === REBUILD FRONT/REAR TWO-PIECE HOUSING (4 SCREWS / ~2 MM) ===
+# -*- coding: utf-8 -*-
+"""Joystick grip 2-piece clamshell conversion for FreeCAD 1.1.3.
+
+IMPORTANT: Open your SAVED Joystick_Handle_Editable.FCStd FIRST.
+This macro reads the current OUTER sketch geometry from that document.
+It preserves all existing O00..O30 Sketcher objects and OuterLoft.
+It regenerates a 2 mm nominal cavity (copied inset profiles), adds a
+front/rear split and 4 rear-inserted M3 self-tapping screw features.
+
+Re-run after changing the exterior sketches to regenerate the inner profiles.
+The cavity sketch copies are not automatically constrained to the Oxx sketches.
+
+Axes: X- front (trigger side); X+ rear (palm side); Y lateral; Z upwards.
+"""
+import math
+import FreeCAD as App
+import FreeCADGui as Gui
+import Part
+import Sketcher
+
+PREFIX = 'Clamp2_'
+WALL_MM = 2.0
+SEAM_X = 0.0
+BOSS_DIAMETER = 9.4
+PILOT_DIAMETER = 2.5       # M3 self-tapping screw; adjust for material & screw
+REAR_CLEARANCE = 3.3
+HEAD_RECESS_DIAMETER = 6.3
+SCREW_LOCATIONS = [(36.0, 0.0), (77.0, 8.0), (117.0, -8.0), (158.0, 10.0)]
+# 2 mm inset in X and Y; end caps reinforced by starting at 7 mm and
+# ending at 180 mm. It is an approximation, NOT constant normal thickness.
+CAVITY_Z_MIN = 7.0
+CAVITY_Z_MAX = 180.0
+
+
+def tell(message):
+    App.Console.PrintMessage('[CLAMSHELL] ' + str(message) + '\n')
+
+
+def fail(message):
+    App.Console.PrintError('[CLAMSHELL] ' + str(message) + '\n')
+    raise RuntimeError(message)
+
+
+def add_part(doc, name, shape, label):
+    obj=doc.addObject('Part::Feature', PREFIX+name)
+    obj.Label=label
+    obj.Shape=shape
+    return obj
+
+
+def offset_from_outer(doc, src, number):
+    """Copy an exterior Sketcher B-spline, sampling it at 28 stations.
+
+    The source B-spline may have been edited. The new periodic B-spline is
+    scaled to be ~2 mm smaller in local X and Y. This is a deliberately
+    controlled, edit-friendly alternative to a fragile 3D offset at a cusp.
+    """
+    if src.GeometryCount != 1:
+        fail('%s must contain exactly one closed sketch curve' % src.Label)
+    curve=src.Geometry[0]
+    low=float(curve.FirstParameter)
+    high=float(curve.LastParameter)
+    pts=[curve.value(low+(high-low)*float(k)/28.0) for k in range(28)]
+    xmin=min(p.x for p in pts); xmax=max(p.x for p in pts)
+    ymin=min(p.y for p in pts); ymax=max(p.y for p in pts)
+    hx=0.5*(xmax-xmin); hy=0.5*(ymax-ymin)
+    if hx <= WALL_MM+1.0 or hy <= WALL_MM+1.0:
+        fail('Sketch %s is too narrow to generate 2 mm cavity' % src.Label)
+    cx=0.5*(xmin+xmax); cy=0.5*(ymin+ymax)
+    sx=(hx-WALL_MM)/hx;sy=(hy-WALL_MM)/hy
+    innerpts=[App.Vector(cx+(p.x-cx)*sx,cy+(p.y-cy)*sy,0) for p in pts]
+    b=Part.BSplineCurve()
+    b.interpolate(Points=innerpts,PeriodicFlag=True)
+    if not b.isClosed():
+        fail('Inset of %s could not be closed' % src.Label)
+    sk=doc.addObject('Sketcher::SketchObject', PREFIX+'Inner_%02d' % number)
+    sk.Label='INNER%02d — z=%g mm — nominal %.1f mm' % (number,src.Placement.Base.z,WALL_MM)
+    sk.Placement=src.Placement
+    sk.addGeometry(b,False)
+    return sk
+
+
+def make_common(doc,name,base,tool,label):
+    obj=doc.addObject('Part::Common', PREFIX+name)
+    obj.Label=label
+    obj.Base=base;obj.Tool=tool
+    return obj
+
+
+def make_fuse(doc,name,base,tool,label):
+    obj=doc.addObject('Part::Fuse',PREFIX+name)
+    obj.Label=label
+    obj.Base=base;obj.Tool=tool
+    return obj
+
+
+def make_cut(doc,name,base,tool,label):
+    obj=doc.addObject('Part::Cut',PREFIX+name)
+    obj.Label=label
+    obj.Base=base;obj.Tool=tool
+    return obj
+
+
+def build():
+    doc=App.ActiveDocument
+    if doc is None:
+        fail('Open your original editable joystick FCStd file first')
+    master=doc.getObject('OuterLoft')
+    if master is None or not hasattr(master,'Sections'):
+        fail('Cannot find OuterLoft. Open the editable FreeCAD document created by v2 macro.')
+    out_sections=list(master.Sections)
+    if len(out_sections)<25:
+        fail('Expected 31 outer Sketcher sections; found %d' % len(out_sections))
+
+    # Refresh existing master before collecting samples.
+    doc.recompute()
+    tell('Using the current %d exterior profiles in document %s' % (len(out_sections),doc.Name))
+    if master.Shape.isNull() or not master.Shape.isValid():
+        fail('OuterLoft is invalid. Fix the exterior sketches first.')
+
+    # Clear ONLY previously macro-generated objects. Never delete master sketches.
+    for obj in reversed(list(doc.Objects)):
+        if obj.Name.startswith(PREFIX):
+            doc.removeObject(obj.Name)
+    doc.recompute()
+
+    inner_sections=[]
+    for src in out_sections:
+        z=src.Placement.Base.z
+        if CAVITY_Z_MIN-0.01<=z<=CAVITY_Z_MAX+0.01:
+            inner_sections.append(offset_from_outer(doc,src,len(inner_sections)))
+    if len(inner_sections)<15:
+        fail('Too few cavity sections; check the Z positions of your outer sketches')
+    doc.recompute()
+
+    inner=doc.addObject('Part::Loft',PREFIX+'InnerLoft')
+    inner.Label='INNER CAVITY — generated from editable master sketches'
+    inner.Sections=inner_sections
+    inner.Solid=True
+    inner.Ruled=False
+    inner.Closed=False
+    doc.recompute()
+    if inner.Shape.isNull() or not inner.Shape.isValid():
+        fail('InnerLoft invalid. Edited cross-sections may need more clearance.')
+
+    hollow=make_cut(doc,'Hollow',master,inner,'Nominal 2 mm hollow grip — reinforced ends')
+    doc.recompute()
+    if hollow.Shape.isNull() or not hollow.Shape.isValid() or len(hollow.Shape.Solids)!=1:
+        fail('Hollow shell Boolean failed. Check edited sections or increase WALL_MM slightly.')
+
+    frontbox=doc.addObject('Part::Box',PREFIX+'FrontHalfSpace')
+    frontbox.Label='Front half-space (X <= 0)'
+    frontbox.Length=150.0+SEAM_X
+    frontbox.Width=200
+    frontbox.Height=205
+    frontbox.Placement.Base=App.Vector(-150,-100,-5)
+    rearbox=doc.addObject('Part::Box',PREFIX+'RearHalfSpace')
+    rearbox.Label='Rear half-space (X >= 0)'
+    rearbox.Length=150.0-SEAM_X
+    rearbox.Width=200
+    rearbox.Height=205
+    rearbox.Placement.Base=App.Vector(SEAM_X,-100,-5)
+    f0=make_common(doc,'FrontBase',hollow,frontbox,'FRONT shell before posts')
+    r0=make_common(doc,'RearBase',hollow,rearbox,'REAR shell before posts')
+
+    # Model screw bosses as static tools, clipped parametrically by the outer
+    # Loft. Their placement does not move with edited sketches, but their
+    # outer geometry is constrained to the changed exterior on recompute.
+    rear_bosses=[];front_bosses=[];front_pilots=[];rear_holes=[]
+    for z,y in SCREW_LOCATIONS:
+        rb=Part.makeCylinder(BOSS_DIAMETER/2.0,75.0,
+                              App.Vector(SEAM_X,y,z),App.Vector(1,0,0))
+        rear_bosses.append(rb)
+        fb=Part.makeCylinder(BOSS_DIAMETER/2.0,13.0,
+                              App.Vector(SEAM_X-13,y,z),App.Vector(1,0,0))
+        # One gusset toward the closer lateral wall for each front boss.
+        if y>=0:
+            rib=Part.makeBox(6,60,3.5,App.Vector(SEAM_X-12,y,z-1.75))
+        else:
+            rib=Part.makeBox(6,60,3.5,App.Vector(SEAM_X-12,y-60,z-1.75))
+        front_bosses.append(fb.fuse(rib))
+        front_pilots.append(Part.makeCylinder(PILOT_DIAMETER/2,10.0,
+                              App.Vector(SEAM_X+0.01,y,z),App.Vector(-1,0,0)))
+        rear_holes.append(Part.makeCylinder(REAR_CLEARANCE/2,75.0,
+                              App.Vector(SEAM_X-0.05,y,z),App.Vector(1,0,0)))
+        # Locate counterbore from current nearest exterior sketch.
+        nearest=min(out_sections,key=lambda s:abs(s.Placement.Base.z-z))
+        rear_surface_x=nearest.Shape.BoundBox.XMax
+        try:
+            if master.Shape.isInside(App.Vector(SEAM_X,y,z),0.00001,True):
+                lo=SEAM_X;hi=max(80.0,master.Shape.BoundBox.XMax+1.0)
+                for _ in range(30):
+                    midpoint=(lo+hi)*0.5
+                    if master.Shape.isInside(App.Vector(midpoint,y,z),0.00001,True):
+                        lo=midpoint
+                    else:
+                        hi=midpoint
+                rear_surface_x=lo
+        except Exception:
+            pass
+        rear_holes.append(Part.makeCylinder(HEAD_RECESS_DIAMETER/2,6.0,
+                              App.Vector(rear_surface_x-3.3,y,z),App.Vector(1,0,0)))
+
+    ftools=add_part(doc,'FrontBossTools',Part.makeCompound(front_bosses),'4 front bosses + support ribs')
+    rtools=add_part(doc,'RearBossTools',Part.makeCompound(rear_bosses),'4 rear screw sleeves')
+    ftools_inside=make_common(doc,'FrontPostsClipped',master,ftools,'Front posts clipped to exterior')
+    ftools_half=make_common(doc,'FrontPostsInHalf',ftools_inside,frontbox,'Front posts restricted to front')
+    rtools_inside=make_common(doc,'RearPostsClipped',master,rtools,'Rear posts clipped to exterior')
+    rtools_half=make_common(doc,'RearPostsInHalf',rtools_inside,rearbox,'Rear posts restricted to rear')
+    fused_front=make_fuse(doc,'FrontWithBosses',f0,ftools_half,'Front shell + female screw bosses')
+    fused_rear=make_fuse(doc,'RearWithBosses',r0,rtools_half,'Rear shell + screw sleeves')
+    front_holes=add_part(doc,'PilotTools',Part.makeCompound(front_pilots),'4 × M3 blind Ø2.5 pilot holes')
+    rear_holetools=add_part(doc,'RearHoleTools',Part.makeCompound(rear_holes),'4 × M3 clearance and head recesses')
+    final_front=make_cut(doc,'FrontFinal',fused_front,front_holes,
+                         'FRONT — 2 mm shell + blind screw bosses')
+    final_rear=make_cut(doc,'RearFinal',fused_rear,rear_holetools,
+                        'REAR — 2 mm shell + 4 screw access holes')
+    doc.recompute()
+
+    for name,shape in [('front',final_front.Shape),('rear',final_rear.Shape)]:
+        if shape.isNull() or not shape.isValid() or len(shape.Solids)!=1:
+            fail('%s solid is invalid. Check screw clearance and your modified profiles.' % name)
+        tell('%s shape OK, volume %.1f mm³' % (name,shape.Volume))
+
+    # Isolate only the two finished visible pieces; original sketches survive.
+    for obj in doc.Objects:
+        try: obj.ViewObject.Visibility=False
+        except Exception: pass
+    final_front.ViewObject.Visibility=True
+    final_rear.ViewObject.Visibility=True
+    final_front.ViewObject.ShapeColor=(0.24,0.38,0.56)
+    final_rear.ViewObject.ShapeColor=(0.36,0.38,0.41)
+    final_front.ViewObject.DisplayMode='Flat Lines'
+    final_rear.ViewObject.DisplayMode='Flat Lines'
+    Gui.activeDocument().activeView().viewAxonometric()
+    Gui.activeDocument().activeView().fitAll()
+    tell('Finished. Save the existing document as a NEW FCStd filename.')
+    tell('Re-run this macro to regenerate inner profiles after changing Oxx sketches.')
+    return doc
+
+build()

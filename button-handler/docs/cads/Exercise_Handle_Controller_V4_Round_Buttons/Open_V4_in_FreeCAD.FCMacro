@@ -1,0 +1,54 @@
+# FreeCAD macro: converts the V4 STEP assembly into a native FreeCAD document.
+# Keep this .FCMacro alongside Exercise_Handle_Controller_V4_Assembly.step.
+# File > Open the STEP directly also works. CadQuery source is parametric master.
+import os
+import FreeCAD as App
+import Import
+root=os.path.dirname(os.path.abspath(__file__))
+source=os.path.join(root,'Exercise_Handle_Controller_V4_Assembly.step')
+output=os.path.join(root,'Exercise_Handle_Controller_V4.FCStd')
+if not os.path.isfile(source):
+    raise IOError('STEP file not found: '+source)
+doc=App.newDocument('Exercise_Handle_V4_Round_Switches')
+Import.insert(source,doc.Name)
+for obj in doc.Objects:
+    try:
+        name=(obj.Name+' '+obj.Label).lower()
+        if 'reference' in name or 'placeholder' in name or 'required' in name:
+            obj.ViewObject.Transparency=62
+        if 'side_button' in name or 'top_thumb_switch' in name:
+            obj.ViewObject.ShapeColor=(.95,.45,.16)
+        elif 'nut' in name:obj.ViewObject.ShapeColor=(.70,.70,.74)
+        elif 'front_shell' in name:obj.ViewObject.ShapeColor=(.17,.21,.25)
+        elif 'rear_palm_shell' in name:obj.ViewObject.ShapeColor=(.27,.31,.35)
+        elif 'lipo' in name:obj.ViewObject.ShapeColor=(.18,.66,.32)
+        elif 'regulator' in name:obj.ViewObject.ShapeColor=(.22,.48,.82)
+        elif 'esp01' in name or 'pcf8574' in name:obj.ViewObject.ShapeColor=(.06,.53,.37)
+    except Exception: pass
+try:
+    s=doc.addObject('Spreadsheet::Sheet','V4_Dimensions')
+    vals=[
+       ('V4 Round switch handle','All dimensions mm'),
+       ('Handle height',139.0),('Maximum shell width',40.2),
+       ('Total round switches',4),('Finger switches',3),('Thumb switches',1),
+       ('Mounting holes actual CAD diameter',12.3),('Nominal switch panel hole',12.0),
+       ('Switch head diameter',17.3),('Switch overall length (reference)',21.0),
+       ('Finger spacing',24.0),('Finger center Z 1',51.0),
+       ('Finger center Z 2',75.0),('Finger center Z 3',99.0),
+       ('Finger mounting disk thickness',3.0),('Finger mounting disk diameter',23.2),
+       ('Finger nuts reference diameter',18.0),
+       ('Nut size','CHECK actual physical fastener'),
+       ('Electronics dimensions','DIMENSION PLACEHOLDERS ONLY'),
+       ('Regulator','3.3 V required for ESP-01S from 1S lithium'),
+       ('Source geometry','generate_handle_v4.py (CadQuery)'),
+    ]
+    for i,(a,b) in enumerate(vals,1):
+        s.set('A'+str(i),str(a));s.set('B'+str(i),str(b))
+    s.ViewObject.Visibility=False
+except Exception as e:print('Optional spreadsheet unavailable:',e)
+doc.recompute();doc.saveAs(output)
+try:
+    Gui.activeDocument().activeView().viewAxonometric()
+    Gui.activeDocument().activeView().fitAll()
+except Exception: pass
+print('Saved FreeCAD file:',output)

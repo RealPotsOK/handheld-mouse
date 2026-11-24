@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GestureGame Gesture Studio</title>
+  <style>
+    :root { color-scheme: dark; --bg:#07101f; --panel:#101c31; --line:#263650; --text:#eef4ff; --muted:#91a3be; --blue:#67a8ff; --green:#50d890; --yellow:#ffd166; --red:#ff6b7a; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(circle at top left,#13294a 0,var(--bg) 42%); color:var(--text); font:15px/1.45 Inter,system-ui,sans-serif; min-height:100vh; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:22px clamp(18px,4vw,48px); border-bottom:1px solid var(--line); background:#07101fd9; position:sticky; top:0; z-index:2; backdrop-filter:blur(16px); }
+    h1 { margin:0; font-size:clamp(20px,3vw,28px); letter-spacing:-.03em; }
+    .sub { color:var(--muted); font-size:13px; }
+    main { padding:28px clamp(18px,4vw,48px) 48px; max-width:1500px; margin:auto; }
+    .layout { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,.75fr); gap:22px; }
+    .panel { background:linear-gradient(160deg,#14233b,#0d182a); border:1px solid var(--line); border-radius:18px; box-shadow:0 20px 50px #0004; overflow:hidden; }
+    .panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.13em; color:var(--muted); margin:0; }
+    .panel-head { padding:16px 18px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); }
+    .video { width:100%; display:block; aspect-ratio:16/9; background:#050914; object-fit:contain; }
+    #gestureScreen { width:100%; height:100%; max-width:none; max-height:none; margin:0; inset:0; padding:0; border:0; background:#0a1018; color:#fff; }
+    #gestureScreen[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; }
+    .teach-top,.teach-controls { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:12px 20px; }
+    .teach-stage { display:grid; grid-template-columns:minmax(0,1fr) clamp(250px,28vw,400px); min-height:0; overflow:hidden; background:#050914; }
+    .teach-stage .video { height:100%; min-height:0; transform:scaleX(-1); }
+    .teach-overlay { display:flex; flex-direction:column; justify-content:space-between; gap:24px; padding:24px; overflow-y:auto; background:#101c31; border-left:1px solid var(--line); }
+    .teach-cue { overflow-wrap:anywhere; }
+    #gesturePrompt { font-size:clamp(1.2rem,2.3vw,2rem); margin:0; }
+    @media(max-width:650px) {
+      .teach-stage { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; }
+      .teach-overlay { max-height:35vh; padding:12px 18px; border-left:0; border-top:1px solid var(--line); gap:12px; }
+    }
+    #gestureProgress { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
+    #gestureProgress span { background:#243043; border-radius:8px; padding:6px 10px; }
+    #gestureProgress .current { outline:2px solid #79bbff; }
+    #gestureProgress .learned { background:#165a46; }
+    #gestureMeter { width:min(80%,380px); }
+    .stack { display:grid; gap:22px; }
+    .status { display:flex; align-items:center; gap:9px; font-weight:700; }
+    .dot { width:10px; height:10px; border-radius:50%; background:var(--yellow); box-shadow:0 0 14px currentColor; }
+    .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:1px; background:var(--line); }
+    .metric { padding:16px; background:var(--panel); min-height:87px; }
+    .metric span { display:block; color:var(--muted); font-size:12px; margin-bottom:6px; }
+    .metric strong { font-size:24px; letter-spacing:-.04em; }
+    .content { padding:18px; }
+    .angles { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:15px; }
+    .angle { background:#091425; border:1px solid var(--line); border-radius:12px; padding:13px; text-align:center; }
+    .angle span { color:var(--muted); display:block; font-size:11px; text-transform:uppercase; }
+    .angle strong { font-size:22px; }
+    .landmarks { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; margin-top:14px; }
+    .bar-row { display:grid; grid-template-columns:82px 1fr 34px; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+    .bar { height:6px; background:#08111f; border-radius:6px; overflow:hidden; }
+    .bar i { display:block; height:100%; background:linear-gradient(90deg,var(--blue),var(--green)); width:0; }
+    .actions { display:flex; gap:10px; flex-wrap:wrap; padding:16px 18px; border-top:1px solid var(--line); }
+    button { border:0; border-radius:10px; padding:11px 15px; color:#06101e; background:var(--green); font-weight:800; cursor:pointer; }
+    button.secondary { color:var(--text); background:#263754; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .message { color:var(--muted); margin-top:12px; min-height:42px; }
+    .handle-buttons { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:14px 0; }
+    .handle-button { padding:10px 4px; text-align:center; border:1px solid var(--line); border-radius:10px; color:var(--muted); background:#091425; font-weight:800; }
+    .handle-button.active { color:#06101e; background:var(--green); border-color:var(--green); box-shadow:0 0 18px #50d89055; }
+    .mapping { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:14px; }
+    .mapping label { color:var(--muted); font-size:12px; }
+    .mapping input { width:100%; margin-top:5px; padding:9px; border:1px solid var(--line); border-radius:8px; color:var(--text); background:#091425; }
+    footer { margin-top:18px; color:var(--muted); font-size:12px; }
+    @media(max-width:900px){ .layout{grid-template-columns:1fr}.stack{grid-template-columns:1fr 1fr}.landmarks{grid-template-columns:1fr} }
+    @media(max-width:620px){ .stack{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr} header{align-items:flex-start;gap:10px;flex-direction:column} }
+  </style>
+</head>
+<body>
+  <header><div><h1>Gesture Studio</h1><div class="sub">Teach and practice personal body gestures</div></div><a class="sub" href="/gestures">← Back to Control Center</a></header>
+  <main>
+    <div class="layout">
+      <section class="panel">
+        <div class="panel-head"><h2>Camera</h2></div>
+        <div id="cameraPreview"><img class="video" src="/video.mjpg" alt="Live annotated camera preview"></div>
+      </section>
+      <div class="stack">
+        <section class="panel">
+      <div class="panel-head"><h2>Personal body gestures</h2><span id="gestureProfile" class="sub"></span></div>
+      <div class="content">
+        <p>Record each direction once for 12 seconds. Continue your torso or leg movement, or hold your chosen posture, throughout the recording. Rest between directions. Review consistency and match confidence before validation. Confidence is a similarity score, not a calibrated probability.</p>
+      </div>
+      <div class="actions">
+        <button id="gestureTeach">Teach gestures</button>
+        <button id="gestureRecover" class="secondary">Use previous recording</button>
+        <button id="gesturePractice" class="secondary" disabled>Practice</button>
+      </div>
+    </section>
+      </div>
+    </div>
+  </main>
+  <dialog id="gestureScreen" aria-label="Teach gestures">
+    <div class="teach-top">
+      <strong>Gesture studio</strong><div id="gestureProgress" aria-label="Examples learned"></div>
+      <label><input id="gestureAudio" type="checkbox" checked> Spoken cues</label>
+      <label><input id="gestureVideo" type="checkbox" checked> Save local video</label>
+      <span id="gestureVideoStatus" role="status"></span>
+    </div>
+    <div id="gestureStage" class="teach-stage">
+      <div class="teach-overlay">
+        <div class="teach-cue"><p id="gesturePrompt" role="status"></p><progress id="gestureMeter" max="1" hidden></progress><div id="gestureAnalysis" hidden></div></div>
+        <div class="teach-cue"><div id="gestureFeedback"></div>Recognized <strong id="gestureAction">—</strong> · Heading <strong id="gestureHeading">—</strong></div>
+      </div>
+    </div>
+    <div class="teach-controls">
+      <div><label for="gestureDirection">Direction to re-teach</label>
+        <select id="gestureDirection"><option>FORWARD</option><option>BACKWARD</option><option>LEFT</option><option>RIGHT</option></select>
+        <button id="gestureRetry" class="secondary" disabled>Re-teach direction</button></div>
+      <button id="gestureSample" disabled>Retry example</button>
+      <button id="gestureContinue" hidden>Continue</button>
+      <button id="gestureExport" class="secondary" disabled>Download gesture data</button>
+      <button id="gestureCancel" class="secondary">Exit</button>
+    </div>
+  </dialog>
+  <script type="module" src="/static/gestures.mjs?v=studio-video-1"></script>
+</body>
+</html>

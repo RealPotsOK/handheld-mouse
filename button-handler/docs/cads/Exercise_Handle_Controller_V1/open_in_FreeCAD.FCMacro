@@ -1,0 +1,40 @@
+# Exercise Gaming Handle Controller V1 -- FreeCAD Import/Save Macro
+# Place this macro in the SAME folder as Exercise_Handle_Controller_V1_Assembly.step.
+# In FreeCAD: Macro > Macros... > choose this file > Execute.
+# It imports the individual STEP solids, with their original assembly positions,
+# and saves a native FreeCAD .FCStd document next to the source file.
+import os
+import FreeCAD as App
+import Import
+
+folder = os.path.dirname(os.path.abspath(__file__))
+source = os.path.join(folder, 'Exercise_Handle_Controller_V1_Assembly.step')
+output = os.path.join(folder, 'Exercise_Handle_Controller_V1.FCStd')
+if not os.path.isfile(source):
+    raise IOError('Missing STEP assembly: ' + source)
+doc = App.newDocument('Exercise_Handle_Controller_V1')
+Import.insert(source, doc.Name)
+doc.recompute()
+for item in doc.Objects:
+    if not hasattr(item, 'ViewObject') or item.ViewObject is None: continue
+    name = (getattr(item, 'Label', '') + ' ' + getattr(item, 'Name', '')).lower()
+    try:
+        if 'finger_button' in name or 'thumb_button' in name:
+            item.ViewObject.ShapeColor = (0.95, 0.36, 0.09)
+        elif 'battery' in name:
+            item.ViewObject.ShapeColor = (0.14, 0.69, 0.34)
+        elif 'pcb' in name or 'esp01' in name or 'regulator' in name:
+            item.ViewObject.ShapeColor = (0.10, 0.46, 0.28)
+        elif 'shell' in name:
+            item.ViewObject.ShapeColor = (0.23, 0.25, 0.28)
+    except Exception:
+        pass
+# Display all parts in assembly position. Hide the rear shell manually to see components.
+doc.recompute()
+doc.saveAs(output)
+try:
+    Gui.activeDocument().activeView().viewAxonometric()
+    Gui.activeDocument().activeView().fitAll()
+except Exception:
+    pass
+print('Saved native FreeCAD document:', output)

@@ -1,0 +1,323 @@
+# -*- coding: utf-8 -*-
+"""Joystick Handle profile spreadsheet round-trip for FreeCAD 1.1.x.
+
+Do not run with system Python. Open your .FCStd in FreeCAD, then run:
+    exec(open('/path/to/01_Export_Current_Sketches.FCMacro',encoding='utf-8').read())
+
+Coordinates: millimetres, B-spline POLES in local sketch X/Y/Z.
+Sections carry full sketch placement, knots, multiplicities and degree.
+
+EXPORT     reads CURRENT Sketcher geometry, creates two native FreeCAD
+           spreadsheets in the FCStd and writes matching CSV files.
+APPLY_SHEET reads edited native FreeCAD spreadsheets and updates sketches.
+APPLY_CSV   reads edited CSV files (Excel/Numbers compatible) and updates
+            sketches, or creates a fresh master document if none is open.
+
+This does NOT automatically regenerate 2-piece cavity and screw bosses.
+Run Joystick_Handle_Two_Piece_From_Existing.FCMacro after applying edits.
+"""
+import os
+import csv
+import math
+import FreeCAD as App
+import Part
+import Sketcher
+try:
+    import FreeCADGui as Gui
+except ImportError:
+    Gui = None
+
+RUN_MODE = 'EXPORT'
+DATA_FOLDER = None # Default: folder named Joystick_Handle_Spreadsheet_Data beside your saved FCStd
+
+SECTION_COLUMNS = ['section','sketch','origin_x_mm','origin_y_mm','origin_z_mm',
+                   'rotation_qx','rotation_qy','rotation_qz','rotation_qw',
+                   'degree','periodic','knots','multiplicities','pole_count']
+POINT_COLUMNS = ['section','pole','x_mm','y_mm','z_mm','weight']
+SHEET_SECTIONS = 'HandleSections'
+SHEET_POINTS = 'HandlePoints'
+FILE_SECTIONS = 'Joystick_Handle_Sections.csv'
+FILE_POINTS = 'Joystick_Handle_Points.csv'
+
+
+def log(message):
+    App.Console.PrintMessage('[HANDLE POINTS] ' + str(message) + '\n')
+
+def abort(message):
+    raise RuntimeError('[HANDLE POINTS] ' + str(message))
+
+def addr(col, row):
+    n = col + 1
+    s = ''
+    while n:
+        n, r = divmod(n-1, 26)
+        s = chr(65+r) + s
+    return s + str(row)
+
+def string(v):
+    if isinstance(v, float):
+        return format(v, '.17g')
+    return str(v)
+
+def floats_join(items):
+    return ';'.join(format(float(v), '.17g') for v in items)
+
+def ints_join(items):
+    return ';'.join(str(int(v)) for v in items)
+
+def parse_floats(value):
+    return [float(k.strip()) for k in str(value).split(';') if str(k).strip()]
+
+def parse_ints(value):
+    return [int(k.strip()) for k in str(value).split(';') if str(k).strip()]
+
+def number(x, desc):
+    try: return float(str(x).strip())
+    except Exception: abort('Invalid number in %s: %r' % (desc, x))
+
+def integer(x, desc):
+    a=number(x,desc)
+    if not math.isfinite(a) or abs(a-round(a))>0.0000001: abort('%s must be an integer' % desc)
+    return int(round(a))
+
+def data_dir(doc):
+    if DATA_FOLDER:
+        return os.path.expanduser(DATA_FOLDER)
+    parent = os.path.dirname(doc.FileName) if doc is not None and doc.FileName else os.path.expanduser('~/Downloads')
+    return os.path.join(parent, 'Joystick_Handle_Spreadsheet_Data')
+
+def master_and_sections(doc):
+    if not doc: abort('Open your editable Joystick Handle document first')
+    loft=doc.getObject('OuterLoft')
+    if loft is None or not hasattr(loft, 'Sections'):
+        abort('Cannot find OuterLoft in active document. Run the earlier editable v2 macro first.')
+    sections=list(loft.Sections)
+    if len(sections)<3:
+        abort('OuterLoft has fewer than 3 sections')
+    for sk in sections:
+        if sk.TypeId != 'Sketcher::SketchObject' or sk.GeometryCount != 1:
+            abort('%s is not a sketch with exactly one curve' % sk.Name)
+    return loft,sections
+
+def gather(doc):
+    loft,sketches=master_and_sections(doc)
+    doc.recompute()
+    srows=[];prows=[]
+    for i,sk in enumerate(sketches):
+        bs=sk.Geometry[0]
+        if not hasattr(bs,'getPoles') or not bs.isClosed():
+            abort('%s must contain one closed B-spline curve' % sk.Name)
+        pol=list(bs.getPoles())
+        knots=list(bs.getKnots())
+        mult=list(bs.getMultiplicities())
+        weights=list(bs.getWeights())
+        if len(weights)!=len(pol):
+            abort('Unexpected weights in %s' % sk.Name)
+        t=sk.Placement.Base
+        q=sk.Placement.Rotation.Q
+        srows.append([i,sk.Name,t.x,t.y,t.z,q[0],q[1],q[2],q[3],
+            int(bs.Degree),int(bs.isPeriodic()),floats_join(knots),ints_join(mult),len(pol)])
+        for k,pt in enumerate(pol):
+            prows.append([i,k,pt.x,pt.y,pt.z,weights[k]])
+    return srows,prows
+
+def write_sheet(doc,name,headers,rows):
+    old=doc.getObject(name)
+    if old is not None:
+        if old.TypeId != 'Spreadsheet::Sheet':
+            abort('%s exists but is not a Spreadsheet::Sheet' % name)
+        doc.removeObject(name)
+        doc.recompute()
+    sheet=doc.addObject('Spreadsheet::Sheet', name)
+    sheet.Label=name
+    for col,header in enumerate(headers):
+        sheet.set(addr(col,1),header)
+    for rowno,row in enumerate(rows,2):
+        for col,v in enumerate(row):
+            sheet.set(addr(col,rowno),string(v))
+    try:
+        sheet.setStyle('A1:'+addr(len(headers)-1,1),'bold','add')
+    except Exception:
+        pass
+    return sheet
+
+def write_csv(path,header,rows):
+    with open(path,'w',encoding='utf-8',newline='') as f:
+        w=csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+def export_active():
+    doc=App.ActiveDocument
+    srows,prows=gather(doc)
+    where=data_dir(doc)
+    os.makedirs(where,exist_ok=True)
+    write_csv(os.path.join(where,FILE_SECTIONS),SECTION_COLUMNS,srows)
+    write_csv(os.path.join(where,FILE_POINTS),POINT_COLUMNS,prows)
+    log('Wrote %d sections and %d exact B-spline poles to CSV folder:' % (len(srows),len(prows)))
+    log(where)
+    log('Creating native FreeCAD spreadsheets (may take a little while for ~1,000 poles)...')
+    write_sheet(doc,SHEET_SECTIONS,SECTION_COLUMNS,srows)
+    write_sheet(doc,SHEET_POINTS,POINT_COLUMNS,prows)
+    doc.recompute()
+    log('Created %s and %s in document. Save your FCStd now.' % (SHEET_SECTIONS,SHEET_POINTS))
+
+def read_csv_file(path,headers):
+    if not os.path.isfile(path):
+        abort('Missing CSV: %s. First run the EXPORT macro.' % path)
+    with open(path,'r',encoding='utf-8-sig',newline='') as f:
+        reader=csv.DictReader(f)
+        if list(reader.fieldnames or [])!=headers:
+            abort('Columns do not match in %s. Expected: %r' % (path,headers))
+        return [[r[h] for h in headers] for r in reader]
+
+def read_sheet_rows(doc,name,headers,count):
+    sheet=doc.getObject(name)
+    if sheet is None or sheet.TypeId!='Spreadsheet::Sheet':
+        abort('Missing %s native spreadsheet; run EXPORT first.' % name)
+    for col,h in enumerate(headers):
+        if str(sheet.get(addr(col,1))).strip()!=h:
+            abort('%s header %s does not match. Do not rename columns.' % (name,h))
+    rows=[]
+    for idx in range(count):
+        rownum=idx+2
+        rows.append([str(sheet.get(addr(c,rownum))) for c in range(len(headers))])
+    return rows
+
+def read_from_sheets(doc):
+    master, sketches=master_and_sections(doc)
+    sections=read_sheet_rows(doc,SHEET_SECTIONS,SECTION_COLUMNS,len(sketches))
+    expected=sum(integer(s[-1],'pole_count') for s in sections)
+    points=read_sheet_rows(doc,SHEET_POINTS,POINT_COLUMNS,expected)
+    return sections,points
+
+def check_and_build(section_rows,point_rows):
+    if not section_rows: abort('No sections found')
+    by_id={}
+    for r in section_rows:
+        if len(r)!=len(SECTION_COLUMNS): abort('Malformed section row')
+        i=integer(r[0],'section index')
+        if i in by_id:abort('Duplicate section %d'%i)
+        if not r[1].strip():abort('Missing sketch name in section %d'%i)
+        by_id[i]=r
+    if sorted(by_id)!=list(range(len(by_id))):
+        abort('Section indices must be sequential from zero')
+    groups={i:{} for i in by_id}
+    for r in point_rows:
+        if len(r)!=len(POINT_COLUMNS):abort('Malformed point row')
+        i=integer(r[0],'point section')
+        p=integer(r[1],'point pole')
+        if i not in groups:abort('Point belongs to missing section %d'%i)
+        if p in groups[i]:abort('Duplicate pole %d in section %d'%(p,i))
+        groups[i][p]=r
+    result=[]
+    for i in sorted(by_id):
+        r=by_id[i]
+        count=integer(r[-1],'pole_count')
+        if count<4:abort('Too few B-spline poles for section %d'%i)
+        if sorted(groups[i])!=list(range(count)):
+            abort('Section %d has incomplete or nonsequential poles'%i)
+        deg=integer(r[9],'degree')
+        periodic=bool(integer(r[10],'periodic'))
+        knots=parse_floats(r[11]);mults=parse_ints(r[12])
+        if len(knots)!=len(mults) or len(knots)<2 or sorted(knots)!=knots:
+            abort('Invalid knot/multiplicity data in section %d'%i)
+        poles=[App.Vector(number(groups[i][p][2],'pole x'),
+                          number(groups[i][p][3],'pole y'),
+                          number(groups[i][p][4],'pole z')) for p in range(count)]
+        weights=[number(groups[i][p][5],'weight') for p in range(count)]
+        if not all(w>0 and math.isfinite(w) for w in weights):
+            abort('Bad B-spline weight in section %d'%i)
+        bs=Part.BSplineCurve()
+        try:
+            bs.buildFromPolesMultsKnots(poles,mults,knots,periodic,deg,weights)
+        except Exception as exc:
+            abort('Could not rebuild B-spline %d: %s' % (i,exc))
+        if not bs.isClosed():
+            abort('Section %d is not closed; check pole edits'%i)
+        origin=App.Vector(*(number(r[k],'sketch origin') for k in (2,3,4)))
+        q=[number(r[k],'rotation') for k in (5,6,7,8)]
+        if abs(sum(v*v for v in q)-1.0)>0.0001:
+            abort('Rotation quaternion not unit length in section %d'%i)
+        placement=App.Placement(origin,App.Rotation(q[0],q[1],q[2],q[3]))
+        result.append((r[1].strip(),bs,placement))
+    return result
+
+def apply_rows(section_rows,point_rows,allow_create):
+    plan=check_and_build(section_rows,point_rows)
+    doc=App.ActiveDocument
+    is_new=not doc or not doc.getObject('OuterLoft')
+    if is_new and not allow_create:
+        abort('Open the editable FCStd with OuterLoft first')
+    if is_new:
+        doc=App.newDocument('Joystick_Handle_From_Spreadsheet')
+        log('No active master found; creating new FreeCAD document and exterior loft')
+    else:
+        loft,old_sketches=master_and_sections(doc)
+        if len(old_sketches)!=len(plan):
+            abort('Spreadsheet has %d sections but OuterLoft has %d. Refusing to replace.' % (len(plan),len(old_sketches)))
+        if [s.Name for s in old_sketches]!=[p[0] for p in plan]:
+            abort('Sketch names or their order have changed. Refusing to replace.')
+    doc.openTransaction('Apply handle spreadsheet coordinates')
+    try:
+        newsections=[]
+        for name,bs,placement in plan:
+            if is_new:
+                sk=doc.addObject('Sketcher::SketchObject',name)
+                sk.Label=name+' | spreadsheet master'
+            else:
+                sk=doc.getObject(name)
+                if sk.GeometryCount!=1:
+                    abort('Sketch %s no longer has exactly one curve'%name)
+                # Only old unconstrained B-spline is removed. Any constraints
+                # on that curve may be discarded; export retains geometry only.
+                sk.delGeometry(0)
+            sk.Placement=placement
+            sk.addGeometry(bs,False)
+            newsections.append(sk)
+        if is_new:
+            loft=doc.addObject('Part::Loft','OuterLoft')
+            loft.Sections=newsections
+            loft.Solid=True
+            loft.Ruled=False
+            loft.Closed=False
+        doc.recompute()
+        if loft.Shape.isNull() or not loft.Shape.isValid() or len(loft.Shape.Solids)!=1:
+            abort('OuterLoft invalid after spreadsheet edit. Try less aggressive pole moves.')
+        doc.commitTransaction()
+    except Exception:
+        doc.abortTransaction()
+        doc.recompute()
+        raise
+    for obj in doc.Objects:
+        try:obj.ViewObject.Visibility=False
+        except Exception:pass
+    loft.ViewObject.Visibility=True
+    if Gui is not None:
+        try:
+            Gui.activeDocument().activeView().viewAxonometric()
+            Gui.activeDocument().activeView().fitAll()
+        except Exception:pass
+    log('Applied %d B-spline sketches. OuterLoft is valid. Save as new FCStd.'%len(plan))
+    log('If using the 2-piece housing, now run Joystick_Handle_Two_Piece_From_Existing.FCMacro to rebuild shell and bosses.')
+
+
+def run():
+    if RUN_MODE=='EXPORT':
+        export_active()
+    elif RUN_MODE=='APPLY_SHEET':
+        doc=App.ActiveDocument
+        if doc is None:abort('Open the saved editable FreeCAD document first')
+        doc.recompute()
+        rows1,rows2=read_from_sheets(doc)
+        apply_rows(rows1,rows2,False)
+    elif RUN_MODE=='APPLY_CSV':
+        doc=App.ActiveDocument
+        folder=data_dir(doc)
+        rows1=read_csv_file(os.path.join(folder,FILE_SECTIONS),SECTION_COLUMNS)
+        rows2=read_csv_file(os.path.join(folder,FILE_POINTS),POINT_COLUMNS)
+        apply_rows(rows1,rows2,True)
+    else:
+        abort('Unknown RUN_MODE: %s' % RUN_MODE)
+
+run()

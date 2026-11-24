@@ -1,0 +1,119 @@
+[
+  {
+    "part": "abstract",
+    "page": 1,
+    "text_bounds_pt": [
+      70.87,
+      87.3,
+      538.58,
+      303.3
+    ],
+    "font_sizes_pt": [
+      12.0
+    ]
+  },
+  {
+    "part": "description",
+    "page": 1,
+    "text_bounds_pt": [
+      70.87,
+      61.3,
+      538.58,
+      621.3
+    ],
+    "font_sizes_pt": [
+      12.0
+    ]
+  },
+  {
+    "part": "description",
+    "page": 2,
+    "text_bounds_pt": [
+      70.87,
+      61.3,
+      538.58,
+      771.3
+    ],
+    "font_sizes_pt": [
+      12.0
+    ]
+  },
+  {
+    "part": "description",
+    "page": 3,
+    "text_bounds_pt": [
+      70.87,
+      61.3,
+      538.58,
+      753.3
+    ],
+    "font_sizes_pt": [
+      12.0
+    ]
+  },
+  {
+    "part": "description",
+    "page": 4,
+    "text_bounds_pt": [
+      70.87,
+      61.3,
+      538.58,
+      603.3
+    ],
+    "font_sizes_pt": [
+      12.0
+    ]
+  },
+  {
+    "part": "claims",
+    "page": 1,
+    "text_bounds_pt": [
+      70.87,
+      61.3,
+      538.58,
+      777.3
+    ],
+    "font_sizes_pt": [
+      12.0
+    ]
+  },
+  {
+    "part": "drawings",
+    "page": 1,
+    "text_bounds_pt": [
+      96.49,
+      85.9,
+      485.46,
+      792.9
+    ],
+    "font_sizes_pt": [
+      14.0
+    ]
+  },
+  {
+    "part": "drawings",
+    "page": 2,
+    "text_bounds_pt": [
+      195.17,
+      85.9,
+      399.83,
+      792.9
+    ],
+    "font_sizes_pt": [
+      14.0
+    ]
+  },
+  {
+    "part": "drawings",
+    "page": 3,
+    "text_bounds_pt": [
+      204.9,
+      85.9,
+      390.1,
+      792.9
+    ],
+    "font_sizes_pt": [
+      14.0
+    ]
+  }
+]

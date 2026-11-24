@@ -1,0 +1,71 @@
+# Exercise Handle Controller V2 — FreeCAD import/save helper.
+# Save this macro beside Exercise_Handle_Controller_V2_Assembly.step.
+# FreeCAD -> Macro -> Macros... -> select this file -> Execute.
+# Creates and saves a native .FCStd document with independent imported solids.
+# CAUTION: these are editable B-rep solids, not a history-based PartDesign tree.
+import os
+import FreeCAD as App
+import Import
+
+folder = os.path.dirname(os.path.abspath(__file__))
+source = os.path.join(folder, 'Exercise_Handle_Controller_V2_Assembly.step')
+output = os.path.join(folder, 'Exercise_Handle_Controller_V2.FCStd')
+if not os.path.isfile(source):
+    raise IOError('Missing V2 STEP assembly: ' + source)
+
+doc = App.newDocument('Exercise_Handle_Controller_V2')
+Import.insert(source, doc.Name)
+doc.recompute()
+for ob in doc.Objects:
+    try:
+        name = (ob.Label + ' ' + ob.Name).lower()
+        if 'paddle' in name or 'thumb' in name:
+            ob.ViewObject.ShapeColor = (0.94,0.39,0.11)
+        elif 'battery' in name:
+            ob.ViewObject.ShapeColor = (0.12,0.67,0.35)
+        elif 'regulator' in name or 'charger' in name:
+            ob.ViewObject.ShapeColor = (0.18,0.39,0.76)
+        elif 'pcf' in name or 'esp01' in name or 'switch_carrier' in name:
+            ob.ViewObject.ShapeColor = (0.10,0.50,0.31)
+        elif 'shell' in name:
+            ob.ViewObject.ShapeColor = (0.22,0.26,0.31)
+    except Exception:
+        pass
+
+# Static reference values for convenient viewing (not linked to shape geometry).
+try:
+    sheet = doc.addObject('Spreadsheet::Sheet','DesignReference')
+    rows = [
+        ('V2 DESIGN REFERENCE — mm', ''),
+        ('TOTAL buttons', '4'),
+        ('Finger paddles', '3'),
+        ('Finger paddle face width', '11.0'),
+        ('Finger paddle face height', '11.0'),
+        ('Paddle window width', '11.6'),
+        ('Paddle window height', '11.6'),
+        ('Paddle center Z 1, ring', '43.0'),
+        ('Paddle center Z 2, middle', '68.0'),
+        ('Paddle center Z 3, index', '93.0'),
+        ('Thumb switch mounting bore diameter', '12.4'),
+        ('Shell height', '132.0'),
+        ('Wall thickness nominal', '2.6'),
+        ('Battery PLACEHOLDER envelope X', '24.0'),
+        ('Battery PLACEHOLDER envelope Y', '7.0'),
+        ('Battery PLACEHOLDER envelope Z', '45.0'),
+        ('Power note', '1S cell requires regulated 3.3 V for ESP-01S'),
+        ('Geometry changes', 'Edit generate_handle_v2.py and regenerate STEP/STL'),
+    ]
+    for row,(name,value) in enumerate(rows,1):
+        sheet.set('A'+str(row),name)
+        sheet.set('B'+str(row),value)
+except Exception as ex:
+    print('Could not create optional dimension sheet:',ex)
+
+doc.recompute()
+doc.saveAs(output)
+try:
+    Gui.activeDocument().activeView().viewAxonometric()
+    Gui.activeDocument().activeView().fitAll()
+except Exception:
+    pass
+print('Saved FreeCAD V2 file:',output)

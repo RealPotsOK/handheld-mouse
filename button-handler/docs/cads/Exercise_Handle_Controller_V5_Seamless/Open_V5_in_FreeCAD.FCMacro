@@ -1,0 +1,65 @@
+# Save this macro alongside Exercise_Handle_Controller_V5_Assembly.step.
+# FreeCAD: Macro -> Macros -> Execute. Imports the STEP as separate objects,
+# adds the dimensional reference sheet, and saves the native .FCStd document.
+# NOTE: major edits are made in generate_handle_v5.py, not feature tree.
+import os
+import FreeCAD as App
+import Import
+root=os.path.dirname(os.path.abspath(__file__))
+source=os.path.join(root,'Exercise_Handle_Controller_V5_Assembly.step')
+output=os.path.join(root,'Exercise_Handle_Controller_V5.FCStd')
+if not os.path.isfile(source):
+    raise IOError('STEP file not found: '+source)
+doc=App.newDocument('Exercise_Handle_V5_Seamless')
+Import.insert(source,doc.Name)
+for obj in doc.Objects:
+    try:
+        n=(obj.Name+' '+obj.Label).lower()
+        if 'reference' in n or 'placeholder' in n or 'required' in n:
+            obj.ViewObject.Transparency=65
+        if 'front_shell' in n:
+            obj.ViewObject.ShapeColor=(.16,.21,.26)
+        elif 'rear_shell' in n:
+            obj.ViewObject.ShapeColor=(.27,.32,.37)
+        elif 'button' in n:
+            obj.ViewObject.ShapeColor=(.95,.48,.16)
+        elif 'nut' in n:
+            obj.ViewObject.ShapeColor=(.75,.76,.79)
+        elif 'lipo' in n:
+            obj.ViewObject.ShapeColor=(.18,.65,.29)
+        elif 'regulator' in n:
+            obj.ViewObject.ShapeColor=(.19,.45,.80)
+        elif 'esp' in n or 'pcf' in n:
+            obj.ViewObject.ShapeColor=(.12,.59,.45)
+    except Exception: pass
+try:
+    sh=doc.addObject('Spreadsheet::Sheet','V5_Key_Dimensions')
+    rows=[
+      ('V5 SEAMLESS BUTTON RAIL','dimensions in mm'),
+      ('Overall handle height',139.0),
+      ('Number of finger switches',3),
+      ('Number of thumb switches',1),
+      ('Finger center Z low',51.0),('Finger center Z middle',75.0),('Finger center Z high',99.0),
+      ('Finger button pitch',24.0),
+      ('Panel hole diameter',12.3),('Nominal switch mounting diameter',12.0),
+      ('Switch head diameter',17.3),
+      ('Head-to-head vertical clearance',6.7),
+      ('Continuous mounting rail face width',29.2),
+      ('Continuous rail length',78.0),
+      ('Mounting face material thickness',3.55),
+      ('Nut reference OD',18.0),
+      ('Nut-to-nut clearance',6.0),
+      ('Actual nut and contacts','Measure before printing'),
+      ('LiPo, ESP01S, PCF8574','Keep-out placeholders, not real mounts'),
+      ('Source file','generate_handle_v5.py'),
+    ]
+    for i,(k,v) in enumerate(rows,1):
+        sh.set('A'+str(i),str(k));sh.set('B'+str(i),str(v))
+    sh.ViewObject.Visibility=False
+except Exception as ex: print('Spreadsheet creation skipped',ex)
+doc.recompute();doc.saveAs(output)
+try:
+    Gui.activeDocument().activeView().viewAxonometric()
+    Gui.activeDocument().activeView().fitAll()
+except Exception:pass
+print('Saved',output)

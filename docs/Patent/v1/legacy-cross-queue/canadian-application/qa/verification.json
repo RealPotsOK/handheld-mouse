@@ -1,0 +1,56 @@
+{
+  "abstract_words": 134,
+  "description_paragraphs": 124,
+  "claims": 20,
+  "drawing_sheets": 12,
+  "outputs": {
+    "abstract": {
+      "pages": 1,
+      "bytes": 2542
+    },
+    "description": {
+      "pages": 25,
+      "bytes": 59988
+    },
+    "claims": {
+      "pages": 4,
+      "bytes": 10017
+    },
+    "drawings": {
+      "pages": 12,
+      "bytes": 15807
+    },
+    "review-copy": {
+      "pages": 43,
+      "bytes": 88516
+    }
+  },
+  "source_text_matches_pdf": [
+    "abstract",
+    "description",
+    "claims"
+  ],
+  "reference_characters_verified": 95,
+  "text_margin_and_font_checks_pages": 42,
+  "rendered_pages": 85,
+  "review_matches_separate_part_renders": true,
+  "visual_review": "Passed: final abstract, all 25 description pages, all 4 claims pages, all 12 drawing sheets, and review cover inspected; combined application pages match separate-part renders.",
+  "pdf_sha256": {
+    "abstract.pdf": "7bdbb561f35bd01e5b0155fd6133f2d9f061778baa6639cc7d2c56430805e8be",
+    "claims.pdf": "c6c7fe002690383cccfa5390f3a23e25e1f165ee68a3b2e11851202752decbf5",
+    "description.pdf": "e7dd25ec2310c8e0ddc3a05d919746a8e7af965d5735e32990f7573f638504d1",
+    "drawings.pdf": "099b28c43a34fc52b6cb2dbe23641d4f7579b77ef878540b0094336e9d79d132",
+    "review-copy.pdf": "8664ddbc277c6096fa5d9e56a8525256e5e57b8ddf12eabc5747c7baf51ac212"
+  },
+  "feed_disclosure_scenarios": {
+    "passed": 5,
+    "log": "qa/feed-disclosure-scenarios.txt",
+    "conjunction_status": "proposed data-model illustration, not shipped UI behavior"
+  },
+  "comparative_evidence": {
+    "scenarios": 3,
+    "log": "qa/comparative-evidence.json",
+    "all_item_exactness_and_codec_roundtrips": "passed",
+    "prefetch_refill_gap_pending_dedup_new_queue_MAX_retention": "passed"
+  }
+}

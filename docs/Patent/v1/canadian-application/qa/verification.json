@@ -1,0 +1,45 @@
+{
+  "abstract_words": 127,
+  "description_paragraphs": 18,
+  "claims": 8,
+  "drawing_sheets": 3,
+  "outputs": {
+    "abstract": {
+      "pages": 1,
+      "bytes": 2366
+    },
+    "description": {
+      "pages": 4,
+      "bytes": 9914
+    },
+    "claims": {
+      "pages": 1,
+      "bytes": 3193
+    },
+    "drawings": {
+      "pages": 3,
+      "bytes": 3900
+    },
+    "review-copy": {
+      "pages": 10,
+      "bytes": 18961
+    }
+  },
+  "source_text_matches_pdf": [
+    "abstract",
+    "description",
+    "claims"
+  ],
+  "reference_characters_verified": 17,
+  "text_margin_and_font_checks_pages": 9,
+  "rendered_pages": 19,
+  "review_matches_separate_part_renders": true,
+  "visual_review": "Reviewed the cover and all application pages",
+  "pdf_sha256": {
+    "abstract.pdf": "efb8d6143fc6b4c24ad28d58e92df38c026273c64119dd71c4866cbd6caac190",
+    "claims.pdf": "06878fdfc642426384b64902c6b1a8d08982d92668f0f7654764a2fc192e6dbc",
+    "description.pdf": "9337772c2a70315a1ac8dbf5d275e847ef9a4a9bf9bc88fee679965426561c4e",
+    "drawings.pdf": "93350fc141d148aac8f91bcefc5fd245d208e328ca26aad7f9cfb0eb70ae04b8",
+    "review-copy.pdf": "e6abfd01fe9b4b95641fb10f1f6388a7cd816c9974bc214bf272449afd540d16"
+  }
+}

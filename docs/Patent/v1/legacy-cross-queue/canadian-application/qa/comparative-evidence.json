@@ -1,0 +1,251 @@
+{
+  "schema": 1,
+  "prepared": "2026-10-09",
+  "node": "v24.19.0",
+  "platform": "darwin",
+  "architecture": "arm64",
+  "source_sha256": {
+    "packages/shared/feed/compiler.ts": "83ccd6e0ebf6d6f240fca23d1d7927e19bc7f00e45f7ebc9ce7be7dd864ce33f",
+    "packages/shared/feed/reader.ts": "1e80ab9ea6a8dabadbedc6088d84415249075f28541fdf8520bd856e33386248",
+    "packages/shared/feed/types.ts": "7a23b2bf222bd566d6c2efa117949a460cb5680422fa1e472390e089768862ca"
+  },
+  "fixture": {
+    "canonical_items": 10000,
+    "shared_queues": 94,
+    "shared_memberships": 82500,
+    "shared_artifact_bytes": 5243227,
+    "maximum_retained_cursors": 1000,
+    "maximum_cursor_json_bytes": 24000
+  },
+  "qualifications": [
+    "Synthetic local workload; no production server, browser or HTTP timing.",
+    "Binary codecs are benchmark-only prototypes with a common 40-byte header, not deployed encodings.",
+    "Logical mutations are in-memory state changes, not disk transactions or network writes.",
+    "Cache counters count parsed artifact misses and uncompressed source bytes, not actual HTTP traffic; manifest/index are excluded.",
+    "All baselines replay identical accepted events and use the same canonical identity and handling policy.",
+    "Range baseline propagates to every cataloged queue, including Recent; actual newsreaders may limit subscriptions or batch updates.",
+    "Coverage timing is six passes over all canonical entries, first discarded, median of five; it is not full feed latency.",
+    "Retirement is not reached; exactness assertions require retained proof and compatible catalogs."
+  ],
+  "scenarios": [
+    {
+      "name": "sequential-common-prefix",
+      "handled_items": 2000,
+      "retained_cursors": 2,
+      "stored_range_intervals": 34,
+      "origin_cursor_mutations": 2000,
+      "origin_target_cursor_mutations": 0,
+      "eager_target_occurrence_mutations": 14500,
+      "false_suppressions": 0,
+      "handled_items_without_retained_proof": 0,
+      "state": {
+        "cursors": {
+          "json_bytes": 167,
+          "benchmark_binary_bytes": 56,
+          "logical_state_mutations": 2000,
+          "coverage_lookup": {
+            "median_ms": 10.216,
+            "queries": 10000,
+            "hits": 2000
+          }
+        },
+        "ranges": {
+          "json_bytes": 1872,
+          "benchmark_binary_bytes": 584,
+          "logical_state_mutations": 16500,
+          "coverage_lookup": {
+            "median_ms": 1.349,
+            "queries": 10000,
+            "hits": 2000
+          }
+        },
+        "ids": {
+          "json_bytes": 10120,
+          "benchmark_binary_bytes": 8040,
+          "logical_state_mutations": 2000,
+          "coverage_lookup": {
+            "median_ms": 0.407,
+            "queries": 10000,
+            "hits": 2000
+          },
+          "benchmark_binary_u64_bytes": 16040
+        },
+        "bitmap": {
+          "json_bytes": 1803,
+          "benchmark_binary_bytes": 1290,
+          "logical_state_mutations": 2000,
+          "coverage_lookup": {
+            "median_ms": 0.178,
+            "queries": 10000,
+            "hits": 2000
+          }
+        }
+      },
+      "reader_fixture": {
+        "logical_artifact_cache_misses": 42,
+        "uncompressed_artifact_bytes": 975286,
+        "entry_inspections": 2000
+      }
+    },
+    {
+      "name": "primary-queue-with-fragmented-target-occurrences",
+      "handled_items": 2500,
+      "retained_cursors": 3,
+      "stored_range_intervals": 17504,
+      "origin_cursor_mutations": 2500,
+      "origin_target_cursor_mutations": 0,
+      "eager_target_occurrence_mutations": 21872,
+      "false_suppressions": 0,
+      "handled_items_without_retained_proof": 0,
+      "state": {
+        "cursors": {
+          "json_bytes": 212,
+          "benchmark_binary_bytes": 64,
+          "logical_state_mutations": 2500,
+          "coverage_lookup": {
+            "median_ms": 8.51,
+            "queries": 10000,
+            "hits": 2500
+          }
+        },
+        "ranges": {
+          "json_bytes": 175059,
+          "benchmark_binary_bytes": 140824,
+          "logical_state_mutations": 24372,
+          "coverage_lookup": {
+            "median_ms": 3.137,
+            "queries": 10000,
+            "hits": 2500
+          }
+        },
+        "ids": {
+          "json_bytes": 12342,
+          "benchmark_binary_bytes": 10040,
+          "logical_state_mutations": 2500,
+          "coverage_lookup": {
+            "median_ms": 0.286,
+            "queries": 10000,
+            "hits": 2500
+          },
+          "benchmark_binary_u64_bytes": 20040
+        },
+        "bitmap": {
+          "json_bytes": 1803,
+          "benchmark_binary_bytes": 1290,
+          "logical_state_mutations": 2500,
+          "coverage_lookup": {
+            "median_ms": 0.096,
+            "queries": 10000,
+            "hits": 2500
+          }
+        }
+      },
+      "reader_fixture": {
+        "logical_artifact_cache_misses": 203,
+        "uncompressed_artifact_bytes": 4830072,
+        "entry_inspections": 2500
+      }
+    },
+    {
+      "name": "many-queues-with-short-visits",
+      "handled_items": 47,
+      "retained_cursors": 47,
+      "stored_range_intervals": 214,
+      "origin_cursor_mutations": 47,
+      "origin_target_cursor_mutations": 0,
+      "eager_target_occurrence_mutations": 357,
+      "false_suppressions": 0,
+      "handled_items_without_retained_proof": 0,
+      "state": {
+        "cursors": {
+          "json_bytes": 2132,
+          "benchmark_binary_bytes": 416,
+          "logical_state_mutations": 71,
+          "coverage_lookup": {
+            "median_ms": 10.586,
+            "queries": 10000,
+            "hits": 47
+          }
+        },
+        "ranges": {
+          "json_bytes": 6157,
+          "benchmark_binary_bytes": 2504,
+          "logical_state_mutations": 404,
+          "coverage_lookup": {
+            "median_ms": 1.805,
+            "queries": 10000,
+            "hits": 47
+          }
+        },
+        "ids": {
+          "json_bytes": 324,
+          "benchmark_binary_bytes": 228,
+          "logical_state_mutations": 47,
+          "coverage_lookup": {
+            "median_ms": 0.221,
+            "queries": 10000,
+            "hits": 47
+          },
+          "benchmark_binary_u64_bytes": 416
+        },
+        "bitmap": {
+          "json_bytes": 1803,
+          "benchmark_binary_bytes": 1290,
+          "logical_state_mutations": 47,
+          "coverage_lookup": {
+            "median_ms": 0.108,
+            "queries": 10000,
+            "hits": 47
+          }
+        }
+      },
+      "reader_fixture": {
+        "logical_artifact_cache_misses": 59,
+        "uncompressed_artifact_bytes": 490722,
+        "entry_inspections": 71
+      }
+    }
+  ],
+  "new_queue": {
+    "new_queue_count": 24,
+    "consumer_records_changed_by_publication": 0,
+    "optional_eager_occurrence_backfill_marks": 12186,
+    "gap_queue_length": 1000,
+    "absorbed_old_items_after_gap_handled": 999,
+    "qualification": "Eager backfill is one modeled policy; range, ID and bitmap designs need not perform it."
+  },
+  "prefetch_refill": {
+    "screened_first_four_positions": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "first_buffer": [
+      0,
+      1,
+      3
+    ],
+    "refill_buffer": [
+      4
+    ],
+    "durable_target_cursor_before_handling": 0,
+    "durable_target_cursor_after_handling": 5,
+    "pending_cross_queue_candidates": 5,
+    "pending_duplicate_copies": 0,
+    "fixture_cache": {
+      "logical_artifact_cache_misses": 2,
+      "uncompressed_artifact_bytes": 2028,
+      "entry_inspections": 8
+    }
+  },
+  "merge_retention": {
+    "merged_retained_cursors": 5,
+    "merged_handled_union": 4000,
+    "exact_union_checked": true,
+    "retention_model_initial_cursors": 600,
+    "retention_model_retained_cursors": 534,
+    "retention_model_lost_proofs": 66,
+    "qualification": "Retirement uses a separate valid one-entry-per-queue model and the production pruning function; it demonstrates repeats, not new handling."
+  }
+}

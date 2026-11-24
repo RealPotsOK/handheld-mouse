@@ -1,0 +1,15 @@
+.DS_Store
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+data/
+tmp/
+
+node_modules/
+dist/
+output/
+.env
+.env.local
+*.FCBak

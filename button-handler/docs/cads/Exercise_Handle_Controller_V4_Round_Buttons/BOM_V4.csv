@@ -1,0 +1,13 @@
+Item,Quantity,Dimension_or_description,Notes
+Round panel mount momentary switches,4,Nominal Ø12mm mount and Ø17.3mm head,One top and three finger positions; purchased hardware
+Switch retaining nuts,4,Actual nut dimensions must be measured,Installed from inside
+Front 3-switch printed shell,1,139mm tall; 3 Ø12.3mm holes,STL and STEP provided
+Rear palm shell,1,Contoured clamshell,STL and STEP provided
+1S lithium battery,1,3.7V nominal protected cell,Measure actual cell dimensions before build
+ESP-01S,1,ESP8266 Wi-Fi module,3.3V regulated power required
+PCF8574,1,I2C expander,Module size TBD
+3.3V buck-boost regulator,1,Wi-Fi peak capable,Not optional with standard 1S battery
+Battery charger,1,1S-compatible charger with proper protection,Specific module pending
+Power switch,1,Miniature power switch,Footprint pending
+Enclosure fasteners,4,M2 nominal,Verify screw pilot/head clearance
+Wrist strap,1,Wrist retention tether,Install before exercise use
