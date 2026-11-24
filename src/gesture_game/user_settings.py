@@ -46,6 +46,9 @@ class ControllerSettings(BaseModel):
     axis_y: Axis = "+y"                      # Rotation that moves the pointer down.
     axis_yaw: Axis | Literal["off"] = "-z"   # Extra rotation added to horizontal motion.
     pointer_speed: float = Field(1.0, ge=0.1, le=5.0)
+    x_speed: float = Field(1.0, ge=0.1, le=5.0)  # Per sensor axis, on top of pointer_speed.
+    y_speed: float = Field(1.0, ge=0.1, le=5.0)
+    z_speed: float = Field(1.0, ge=0.1, le=5.0)
     scroll_speed: float = Field(1.0, ge=0.1, le=5.0)
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
@@ -62,6 +65,9 @@ class ControllerSettings(BaseModel):
             axis_yaw=self.axis_yaw,
             gain_slow=MouseSettings.gain_slow * self.pointer_speed,
             gain_fast=MouseSettings.gain_fast * self.pointer_speed,
+            axis_gain_x=self.x_speed,
+            axis_gain_y=self.y_speed,
+            axis_gain_z=self.z_speed,
             scroll_gain=self.scroll_speed,
         )
 

@@ -36,7 +36,7 @@ The table below is the default. The **Settings** section of the page changes it;
 | Index finger, LEFT | Left button. Hold and move the wrist to drag. Press twice quickly to double-click. |
 | Middle finger, RIGHT | Right button. Hold to right-drag. |
 | Quick, still ring tap, SCROLL | Middle-click |
-| Ring held + tilt | Scroll; the tilt angle sets the speed. The pointer stays still while the ring is held. In an open context menu each tilt steps the highlight, and index then activates it. |
+| Ring held + tilt | Scroll; the tilt angle from where you pressed sets the speed (no dead zone). The pointer stays still while the ring is held. In an open context menu each tilt steps the highlight, and index then activates it. |
 | Top tap | Escape |
 | Top held 0.7–2.5 s, then released | Back (mouse back button; Cmd+[ in Safari and Finder) |
 
@@ -50,7 +50,10 @@ The **Settings** section of the page has:
 - **Pointer axes**: which rotation moves the pointer left / right and up / down, plus an optional
   extra rotation for left / right (twist by default). Live X / Y / Z bars show which axis your
   movement uses; pick a reversed option if the pointer goes the wrong way.
-- **Pointer speed** and **scroll speed** (0.1× to 5×).
+- **Pointer speed**, **X / Y / Z axis speed** (each sensor axis on top of the pointer speed, so
+  one rotation can be faster than another) and **scroll speed**, all 0.1× to 5×. There is no dead
+  zone: the slowest rotation moves the pointer, and any ring tilt scrolls, slowly for small tilts
+  (about 70 px/s at 3°, 350 px/s at 10°, 1000 px/s at 20° at 1× scroll speed).
 - **Buttons**: an action for each of the five buttons: toggle pointer movement, left click, right
   click, scroll (hold and tilt, tap for middle click), Escape / Back, middle click, Escape, Back,
   or nothing.

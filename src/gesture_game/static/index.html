@@ -130,6 +130,13 @@
     <h3>Speed</h3>
     <div class="field"><label for="pointer_speed">Pointer speed</label>
       <div class="slider"><input type="range" id="pointer_speed" min="0.1" max="5" step="0.1"><output id="pointer_speed_out"></output></div></div>
+    <div class="field"><label for="x_speed">X axis speed</label>
+      <div class="slider"><input type="range" id="x_speed" min="0.1" max="5" step="0.1"><output id="x_speed_out"></output></div></div>
+    <div class="field"><label for="y_speed">Y axis speed</label>
+      <div class="slider"><input type="range" id="y_speed" min="0.1" max="5" step="0.1"><output id="y_speed_out"></output></div></div>
+    <div class="field"><label for="z_speed">Z axis speed</label>
+      <div class="slider"><input type="range" id="z_speed" min="0.1" max="5" step="0.1"><output id="z_speed_out"></output></div>
+      <span class="hint muted small">Each axis (the X / Y / Z bars above) on top of the pointer speed. Use these to make one rotation faster than another.</span></div>
     <div class="field"><label for="scroll_speed">Scroll speed</label>
       <div class="slider"><input type="range" id="scroll_speed" min="0.1" max="5" step="0.1"><output id="scroll_speed_out"></output></div></div>
 
@@ -152,6 +159,7 @@
 <script>
   const $ = (id) => document.getElementById(id);
   const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "scroll_speed"];
   let actionError = null;
   let info = null;        // GET /api/settings: settings, defaults, labels.
   let dirty = false;
@@ -265,14 +273,13 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #pointer_speed, #scroll_speed, #auto_arm, #button-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, input[type=range], #auto_arm, #button-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
   function fillForm(s) {
     for (const key of ["axis_x", "axis_y", "axis_yaw"]) $(key).value = s[key];
-    $("pointer_speed").value = s.pointer_speed;
-    $("scroll_speed").value = s.scroll_speed;
+    for (const key of SLIDERS) $(key).value = s[key];
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
     $("auto_arm").checked = s.auto_arm;
     updateOutputs();
@@ -283,22 +290,25 @@
       axis_x: $("axis_x").value,
       axis_y: $("axis_y").value,
       axis_yaw: $("axis_yaw").value,
-      pointer_speed: Number($("pointer_speed").value),
-      scroll_speed: Number($("scroll_speed").value),
+      ...Object.fromEntries(SLIDERS.map((key) => [key, Number($(key).value)])),
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
       auto_arm: $("auto_arm").checked,
     };
   }
 
   function updateOutputs() {
-    $("pointer_speed_out").textContent = Number($("pointer_speed").value).toFixed(1) + "×";
-    $("scroll_speed_out").textContent = Number($("scroll_speed").value).toFixed(1) + "×";
+    for (const key of SLIDERS) $(key + "_out").textContent = Number($(key).value).toFixed(1) + "×";
     $("no-move").hidden = BUTTON_ORDER.some((bit) => $("button_" + bit).value === "toggle_move");
+  }
+
+  function canonical(value) {
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
   }
 
   function changed() {
     updateOutputs();
-    dirty = JSON.stringify(readForm()) !== JSON.stringify(info.settings);
+    dirty = canonical(readForm()) !== canonical(info.settings);
     $("save").disabled = !dirty;
     $("save-status").textContent = dirty ? "Unsaved changes" : "";
     $("save-status").className = "small muted";

@@ -226,10 +226,11 @@ def test_ring_tilt_sets_a_scroll_speed_that_lasts_while_held_still():
     assert sum(event[1] for event in kinds(rig, "scroll")) > early * 1.5
     assert not kinds(rig, "move") and not kinds(rig, "down")
 
-    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # Back to neutral: stops at once.
+    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # Back to neutral: stops almost at once ...
     count = len(kinds(rig, "scroll"))
     rig.run(100, buttons=SCROLL)
-    assert len(kinds(rig, "scroll")) == count
+    tail = kinds(rig, "scroll")[count:]
+    assert sum(abs(event[1]) for event in tail) <= 3  # ... (no dead zone: a pixel or two settling).
     rig.run(4)
     assert not kinds(rig, "down")  # Release after scrolling is not a click.
 
@@ -247,11 +248,20 @@ def test_bigger_tilt_scrolls_faster_and_the_dominant_axis_wins():
     assert total(60, roll_rate=20) > 0
 
 
-def test_ring_tilt_within_the_dead_zone_does_nothing():
+def test_no_dead_zone_a_small_tilt_scrolls_slowly():
     rig = Rig().armed()
-    rig.run(40, buttons=SCROLL, rate=(0, 15, 0))  # 3 degrees.
-    rig.run(200, buttons=SCROLL)
-    assert not kinds(rig, "scroll")
+    rig.run(40, buttons=SCROLL, rate=(0, 15, 0))  # 3 degrees nose down.
+    rig.run(200, buttons=SCROLL)  # 1 s.
+    slow = -sum(event[1] for event in kinds(rig, "scroll"))
+    assert 40 < slow < 150  # About 70 px/s: noticeable but controllable.
+
+
+def test_no_dead_zone_the_slowest_wrist_motion_moves_the_pointer():
+    rig = Rig().armed()
+    rig.run(4, buttons=MOVE)
+    rig.run(4)
+    rig.run(400, rate=(1, 0, 0))  # 1 degree per second for 2 s.
+    assert 510 <= rig.sink.x <= 515
 
 
 def test_roll_scrolls_sideways():
@@ -384,8 +394,6 @@ def test_thumb_press_toggles_wrist_movement_on_and_off():
     rig.run(4, buttons=MOVE)  # Press and release the thumb: movement on.
     rig.run(4)
     assert rig.mouse.snapshot()["moving"]
-    rig.run(20, rate=(1, 0, 0))  # Below the deadzone.
-    assert rig.sink.events == []
     rig.run(40, rate=(60, 0, 0))  # Positive X rate is a roll to the right; thumb not held.
     assert rig.sink.x > 520 and rig.sink.y == 400
     x = rig.sink.x
@@ -558,3 +566,23 @@ def test_auto_arm_off_never_arms():
     rig.mouse.configure(MouseSettings(), {}, auto_arm=True)  # Turning it on arms when ready.
     rig.mouse.check_auto_arm()
     assert rig.mouse.snapshot()["armed"]
+
+
+def test_each_axis_has_its_own_speed():
+    def travel(**gains):
+        rig = Rig(MouseSettings(**gains)).armed()
+        toggle_on(rig)
+        rig.run(40, rate=(40, 40, 0))  # Roll right and pitch down together.
+        return rig.sink.x - 500, rig.sink.y - 400
+
+    even = travel()
+    fast_x = travel(axis_gain_x=2.0)
+    assert even[0] == pytest.approx(even[1], abs=2)
+    assert fast_x[0] > fast_x[1] * 1.8  # Same rotation, X twice as fast as Y.
+    twist = Rig(MouseSettings(axis_gain_z=3.0)).armed()
+    toggle_on(twist)
+    twist.run(40, rate=(0, 0, 20))  # Twist only (Z): three times faster.
+    plain = Rig().armed()
+    toggle_on(plain)
+    plain.run(40, rate=(0, 0, 20))
+    assert 500 - twist.sink.x > (500 - plain.sink.x) * 2.5

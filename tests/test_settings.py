@@ -26,13 +26,16 @@ def make_app(tmp_path, **env):
 
 def test_settings_round_trip_and_fill_missing_buttons(tmp_path):
     path = tmp_path / "controller-settings.json"
-    settings = ControllerSettings(axis_y="-z", pointer_speed=2.5, buttons={"MOVE": "left_click"}, auto_arm=True)
+    settings = ControllerSettings(axis_y="-z", pointer_speed=2.5, x_speed=3.0, buttons={"MOVE": "left_click"},
+                                  auto_arm=True)
     assert settings.buttons["GAZE"] == "escape_back"  # Unlisted buttons keep their default.
     save(path, settings)
     loaded, error = load(path, ControllerSettings())
     assert error is None and loaded == settings
     mouse = loaded.mouse_settings()
-    assert mouse.axis_y == "-z" and mouse.gain_slow == pytest.approx(15.0)
+    assert mouse.axis_y == "-z" and mouse.gain_slow == pytest.approx(15.0) and mouse.axis_gain_x == 3.0
+    path.write_text('{"axis_x": "-x"}')  # A file saved before per-axis speeds existed still loads.
+    assert load(path, ControllerSettings())[0].z_speed == 1.0
 
 
 def test_bad_settings_are_rejected_and_a_bad_file_falls_back(tmp_path):

@@ -77,13 +77,17 @@ class MouseSettings:
     axis_x: str = "+x"            # Wrist roll (right side down) moves the pointer right.
     axis_y: str = "+y"            # Wrist pitch (nose down) moves the pointer down.
     axis_yaw: str = "-z"          # Twisting the handle left (yaw) also moves the pointer left; "off" to ignore.
-    deadzone_dps: float = 1.5
+    deadzone_dps: float = 0.0     # No dead zone: every bit of wrist rotation moves the pointer.
+    axis_gain_x: float = 1.0      # Per sensor axis speed: multiplies rotation about X, Y, Z ...
+    axis_gain_y: float = 1.0      # ... before it is turned into pointer motion.
+    axis_gain_z: float = 1.0
     gain_slow: float = 6.0        # Pointer points per degree for slow, careful motion.
     gain_fast: float = 22.0       # Points per degree for fast flicks.
     fast_dps: float = 150.0       # Speed at which the gain reaches gain_fast.
-    scroll_dead_deg: float = 4.0  # Ring held: tilt within this of the press angle does nothing.
-    scroll_linear: float = 30.0   # Scroll speed (px/s) per degree beyond the dead zone ...
-    scroll_quadratic: float = 6.0  # ... plus this per degree squared, so big tilts go fast.
+    scroll_dead_deg: float = 0.0  # Ring held: no dead zone, any tilt from the press angle scrolls.
+    scroll_linear: float = 20.0   # Scroll speed (px/s) per degree of tilt ...
+    scroll_quadratic: float = 1.5  # ... plus this per degree squared (10° ≈ 350 px/s, 20° ≈ 1000).
+    tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
     scroll_max: float = 4000.0    # Scroll speed cap, px/s.
     scroll_gain: float = 1.0      # Multiplies the scroll speed (the user's scroll speed setting).
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
@@ -345,12 +349,14 @@ class MouseController:
                 self._remainder = [0.0, 0.0]
             return
 
+        gains = (settings.axis_gain_x, settings.axis_gain_y, settings.axis_gain_z)
+        rates = [rate * gain for rate, gain in zip(rates, gains, strict=True)]
         horizontal = self._axis_x[1] * rates[self._axis_x[0]]
         if self._axis_yaw is not None:
             horizontal += self._axis_yaw[1] * rates[self._axis_yaw[0]]
         vertical = self._axis_y[1] * rates[self._axis_y[0]]
         speed = math.hypot(horizontal, vertical)
-        if speed <= settings.deadzone_dps:
+        if speed <= settings.deadzone_dps or speed == 0:
             return
         effective = speed - settings.deadzone_dps
         blend = _clamp(effective / settings.fast_dps, 0.0, 1.0)
@@ -462,7 +468,7 @@ class MouseController:
         if tilt is None:
             return
         horizontal, vertical = tilt
-        if max(abs(horizontal), abs(vertical)) > settings.scroll_dead_deg:
+        if max(abs(horizontal), abs(vertical)) > settings.tap_still_deg:
             self._gestures.mark_ring_active()  # Tilted: the release is not a middle-click.
         if self._ring_menu:
             self._menu_step(horizontal, vertical, now)
