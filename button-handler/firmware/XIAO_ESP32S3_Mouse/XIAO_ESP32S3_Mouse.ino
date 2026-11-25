@@ -49,7 +49,7 @@
 
 namespace {
 
-constexpr const char *kFirmware = "gesturegame-mouse 1";
+constexpr const char *kFirmware = "gesturegame-mouse 2";
 
 // Hardware ---------------------------------------------------------------------------------------
 constexpr int kSda = 5;
@@ -535,13 +535,6 @@ void startBle() {
   advertising->start();
 }
 
-// USB ----------------------------------------------------------------------------------------------
-void usbEvent(void *, esp_event_base_t base, int32_t id, void *) {
-  if (base != ARDUINO_USB_EVENTS) return;
-  if (id == ARDUINO_USB_STARTED_EVENT || id == ARDUINO_USB_RESUME_EVENT) usbMounted = true;
-  if (id == ARDUINO_USB_STOPPED_EVENT || id == ARDUINO_USB_SUSPEND_EVENT) usbMounted = false;
-}
-
 // Settings -----------------------------------------------------------------------------------------
 String axisText(const Axis &axis) {
   if (axis.index < 0) return "off";
@@ -750,7 +743,6 @@ void setup() {
   for (int pin : kButtonPins) pinMode(pin, INPUT_PULLUP);
   loadSettings();
 
-  USB.onEvent(usbEvent);
   USB.productName("GestureGame Mouse");
   USB.manufacturerName("GestureGame");
   usbMouse.begin();
@@ -774,6 +766,9 @@ void loop() {
   nextTickUs = (-early > static_cast<int32_t>(4 * kSampleIntervalUs)) ? nowUs + kSampleIntervalUs
                                                                        : nextTickUs + kSampleIntervalUs;
   const uint32_t nowMs = millis();
+  // Ask the USB stack every time instead of waiting for a "mounted" event: with USB CDC On Boot
+  // the computer connects before setup() runs, so that event has already gone by.
+  usbMounted = static_cast<bool>(USB);
   readCommands();
   if (bleRestartAdvertising) {
     bleRestartAdvertising = false;

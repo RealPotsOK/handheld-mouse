@@ -87,6 +87,8 @@ void ESPUSB::onEvent(esp_event_handler_t h) { usbHandler = h; }
 void ESPUSB::productName(const char *) {}
 void ESPUSB::manufacturerName(const char *) {}
 bool ESPUSB::begin() { return true; }
+bool simUsbMounted = false;
+ESPUSB::operator bool() const { return simUsbMounted; }
 ESPUSB USB;
 long moveX = 0, moveY = 0, wheel = 0, pan = 0; int moves = 0; uint8_t mouseButtons = 0;
 std::vector<std::string> events;
@@ -150,8 +152,10 @@ int fails = 0;
 #define CHECK(cond, ...) do { bool ok_ = (cond); printf("%s  ", ok_ ? "ok  " : "FAIL"); printf(__VA_ARGS__); printf("\n"); if (!ok_) ++fails; } while (0)
 
 int main() {
+  // The computer connects before setup() runs (USB CDC On Boot starts USB early), so no event
+  // reaches the sketch: it must still notice it is plugged in.
+  simUsbMounted = true;
   setup();
-  usbHandler(nullptr, ARDUINO_USB_EVENTS, ARDUINO_USB_STARTED_EVENT, nullptr);  // Plugged into a computer.
   run(1.5f);  // Held still: gyro calibrates.
   CHECK(imuReady, "gyro calibrated after 1.5 s still (bias %.2f %.2f %.2f)", bias[0], bias[1], bias[2]);
   serialIn = "set axis_yaw off\n"; run(0.02f);  // Like the user's setup: twist is not an extra left/right.
@@ -190,6 +194,7 @@ int main() {
   CHECK(middle && middleUp, "quick still ring tap = middle click");
 
   reset(); press(INDEX, 0.1f);
+  CHECK(usbMounted, "plugged in before setup(): the firmware knows it is on USB");
   CHECK(events.size() == 2 && events[0] == "down 1" && events[1] == "up 1", "index = left click (%zu events)", events.size());
   reset(); pinLow[INDEX] = true; run(0.05f); turn(40, 0, 0); run(0.2f); turn(0, 0, 0); pinLow[INDEX] = false; run(0.05f);
   CHECK(moveX > 30 && mouseButtons == 0, "hold index and turn = drag, then released");
@@ -230,7 +235,7 @@ int main() {
   CHECK(serialOut.find("live ") != std::string::npos, "live stream for the settings page: %s", serialOut.substr(0, serialOut.find('\n')).c_str());
 
   // Unplugged and no Bluetooth connection: nothing is queued up.
-  usbHandler(nullptr, ARDUINO_USB_EVENTS, ARDUINO_USB_STOPPED_EVENT, nullptr);
+  simUsbMounted = false;
   reset(); turn(40, 0, 0); run(0.2f); turn(0, 0, 0);
   CHECK(moves == 0 && pendingX == 0, "no computer connected: nothing sent or stored up");
   // Bluetooth (on battery): reports at most every 10 ms, movement summed, clicks press + release.
