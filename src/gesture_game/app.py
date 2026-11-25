@@ -8,6 +8,7 @@ Those settings are saved to data/controller-settings.json and loaded at the next
 from __future__ import annotations
 
 import argparse
+import hashlib
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
@@ -118,17 +119,20 @@ def create_app(
             mouse.stop()
             controller.stop()
 
+    # Changes whenever the page changes, so an open tab from before an update can reload itself.
+    page_version = hashlib.sha256((STATIC / "index.html").read_bytes()).hexdigest()[:12]
+
     app = FastAPI(title="GestureGame controller mouse", lifespan=lifespan)
     app.state.controller = controller.state
     app.state.mouse = mouse
 
     @app.get("/", response_class=HTMLResponse)
     async def page():
-        return (STATIC / "index.html").read_text(encoding="utf-8")
+        return (STATIC / "index.html").read_text(encoding="utf-8").replace("__PAGE_VERSION__", page_version)
 
     @app.get("/api/state")
     async def api_state():
-        return {"controller": controller.state.snapshot(), "mouse": mouse.snapshot()}
+        return {"controller": controller.state.snapshot(), "mouse": mouse.snapshot(), "page": page_version}
 
     @app.post("/api/mouse/arm", dependencies=[Depends(require_local)])
     async def arm():

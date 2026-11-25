@@ -79,6 +79,10 @@
 </head>
 <body>
 <main>
+  <div class="card" id="update" hidden style="border-color: var(--warn)">
+    <div class="row"><span class="warn-text">GestureGame was updated. Reload this page to get the new version.</span>
+      <button id="reload">Reload</button></div>
+  </div>
   <h1>GestureGame controller</h1>
   <p class="sub">Arm the controller to let it drive the pointer. Then use the button set to toggle movement (the thumb by default).</p>
 
@@ -178,6 +182,8 @@
   let actionError = null;
   let info = null;        // GET /api/settings: settings, defaults, labels.
   let dirty = false;
+  // The page version the server stamped into this copy of the page (left as-is when not served).
+  const pageVersion = "__PAGE_VERSION__".startsWith("__") ? null : "__PAGE_VERSION__";
 
   function setBadge(el, text, kind) {
     el.textContent = text;
@@ -195,7 +201,14 @@
 
   // ---- Live state -------------------------------------------------------------------------
 
-  function render({ controller: c, mouse: m }) {
+  function checkVersion(version) {
+    if (!version || !pageVersion || version === pageVersion) return;
+    if (!dirty) location.reload();  // Nothing unsaved: just take the new page.
+    else $("update").hidden = false;
+  }
+
+  function render({ controller: c, mouse: m, page }) {
+    checkVersion(page);
     const armed = m.armed;
     $("mouse-state").textContent = armed ? "Armed" : m.state === "FAULT" ? "Fault" : "Disarmed";
     setBadge($("moving"), m.moving ? "Movement on" : "Movement off", m.moving ? "on" : "");
@@ -391,6 +404,7 @@
   $("disarm").onclick = () => post("/api/mouse/disarm");
   $("recalibrate").onclick = () => post("/api/controller/recalibrate");
   $("save").onclick = saveSettings;
+  $("reload").onclick = () => { dirty = false; location.reload(); };
   $("defaults").onclick = () => { fillForm(info.defaults); changed(); };
   window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault(); });
 

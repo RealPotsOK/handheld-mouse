@@ -118,8 +118,9 @@ def test_page_and_state_are_served_and_arming_reports_why_it_cannot():
     app = create_app(Settings(), controller_reader=reader, mouse_sink=FakeSink())
     local = {"base_url": "http://127.0.0.1", "client": ("127.0.0.1", 50000)}
     with TestClient(app, **local) as client:
-        assert "Arm" in client.get("/").text
+        page = client.get("/").text
         state = client.get("/api/state").json()
+        assert "Arm" in page and f'"{state["page"]}"' in page and "__PAGE_VERSION__" not in page
         assert state["controller"]["link"] == "DISABLED" and state["mouse"]["armed"] is False
         response = client.post("/api/mouse/arm")
         assert response.status_code == 409 and "Connect" in response.json()["detail"]
