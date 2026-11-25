@@ -152,8 +152,11 @@
     <div class="field"><label for="scroll_axis_x">Left / right scroll</label><select id="scroll_axis_x"></select>
       <span class="hint muted small">The rotation that scrolls right, or Off.</span></div>
     <div class="field"><label for="scroll_distance">Scroll distance</label>
-      <div class="slider"><input type="range" id="scroll_distance" min="0.1" max="5" step="0.1"><output id="scroll_distance_out"></output></div>
-      <span class="hint muted small">How far the page scrolls for a rotation. 1× scrolls a tenth of the distance the pointer would move; 0.5× is half that, 2× twice.</span></div>
+      <div class="slider"><input type="range" id="scroll_distance" min="0.1" max="5" step="0.05"><output id="scroll_distance_out"></output></div>
+      <span class="hint muted small">How far the page scrolls for a rotation. 0.5× is half the default, 2× twice.</span></div>
+    <div class="field"><label for="scroll_smoothing">Scroll smoothing</label>
+      <div class="slider"><input type="range" id="scroll_smoothing" min="0" max="0.3" step="0.01"><output id="scroll_smoothing_out"></output></div>
+      <span class="hint muted small">Averages the scroll motion over this long so it glides instead of jumping. Higher is smoother but trails your hand a little; 0 is off.</span></div>
 
     <h3>Buttons</h3>
     <div id="button-fields"></div>
@@ -175,9 +178,11 @@
   const $ = (id) => document.getElementById(id);
   const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
   const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x"];
-  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_smoothing"];
   const FORMAT = {
     acceleration: (v) => Math.round(v * 100) + "%",
+    scroll_distance: (v) => Math.round(v * 100) / 100 + "×",
+    scroll_smoothing: (v) => (v === 0 ? "Off" : Math.round(v * 1000) + " ms"),
   };
   let actionError = null;
   let info = null;        // GET /api/settings: settings, defaults, labels.
@@ -211,7 +216,8 @@
     checkVersion(page);
     const armed = m.armed;
     $("mouse-state").textContent = armed ? "Armed" : m.state === "FAULT" ? "Fault" : "Disarmed";
-    setBadge($("moving"), m.moving ? "Movement on" : "Movement off", m.moving ? "on" : "");
+    setBadge($("moving"), m.paused && m.moving ? "Paused" : m.moving ? "Movement on" : "Movement off",
+             m.paused && m.moving ? "warn" : m.moving ? "on" : "");
     $("moving").hidden = !armed;
     $("auto-badge").hidden = !m.auto_arm;
     $("reason").textContent = !m.available ? m.unavailable_reason || "Mouse output unavailable" : m.reason;

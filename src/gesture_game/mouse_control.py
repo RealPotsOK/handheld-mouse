@@ -47,7 +47,7 @@ ROLE_BITS = {
     "escape_back": GAZE,
 }
 # Every action a button can have: the logical ones plus simple one-shot actions.
-ROLES = (*ROLE_BITS, "middle_click", "escape", "back", "none")
+ROLES = (*ROLE_BITS, "pause_move", "middle_click", "escape", "back", "none")
 BUTTON_NAMES = {"GAZE": "top", "MOVE": "thumb", "LEFT": "index", "RIGHT": "middle", "SCROLL": "ring"}
 DEFAULT_BUTTONS = {
     "GAZE": "escape_back",
@@ -89,6 +89,7 @@ class MouseSettings:
     scroll_axis_y: str = "+y"     # Ring held: rotation that scrolls down (pitch nose-down) ...
     scroll_axis_x: str = "+x"     # ... and right (roll right). "off" disables that direction.
     scroll_scale: float = 1.0     # Ring held: scroll pixels per pointer point the rotation would move.
+    scroll_smoothing_s: float = 0.08  # Scroll motion is averaged over about this long (0: off).
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
@@ -160,6 +161,7 @@ class MouseController:
         self._previous_device_us: int | None = None
         self._remainder = [0.0, 0.0]
         self._scroll_remainder = [0.0, 0.0]           # Fractional scroll pixels (vertical, horizontal).
+        self._scroll_velocity = [0.0, 0.0]            # Smoothed scroll speed, px/s.
         self._last_click: tuple[float, float, float, int] | None = None
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
@@ -234,6 +236,12 @@ class MouseController:
             return "no button is set to toggle pointer movement"
         return f"press the {' or '.join(names)} button to turn pointer movement on or off"
 
+    def _paused(self, physical: int) -> bool:
+        """A button set to "pause_move" is held: the wrist does not move the pointer."""
+        return any(
+            physical & bit for name, bit in BUTTON_BITS.items() if self._buttons.get(name) == "pause_move"
+        )
+
     def _logical(self, physical: int) -> int:
         """Physical buttons -> the logical buttons their actions drive."""
         mask = 0
@@ -306,6 +314,7 @@ class MouseController:
         if changed & SCROLL and buttons & SCROLL:
             self._ring_angles = frame.angle_mdeg
             self._scroll_remainder = [0.0, 0.0]
+            self._scroll_velocity = [0.0, 0.0]
             self._ring_menu = self._menu_ready(x, y, now)
         for command in self._gestures.update(buttons, now):
             self._command(command, x, y)
@@ -339,8 +348,9 @@ class MouseController:
                 self._ring_tilt(frame.angle_mdeg, rates, dt, now)
             return
 
-        if not self._moving or rates is None or not frame.imu_ready or dt is None:
-            if not self._moving:
+        paused = self._paused(physical)
+        if not self._moving or paused or rates is None or not frame.imu_ready or dt is None:
+            if not self._moving or paused:
                 self._remainder = [0.0, 0.0]
             return
 
@@ -463,8 +473,14 @@ class MouseController:
         down = self._scroll_y[1] * rates[self._scroll_y[0]] if self._scroll_y else 0.0
         dx, dy = self._wrist_motion(right, down, dt)
         # A positive wheel value scrolls up / left: turning up scrolls up, turning right scrolls right.
-        self._scroll_remainder[0] -= dy * settings.scroll_scale
-        self._scroll_remainder[1] -= dx * settings.scroll_scale
+        wanted = (-dy * settings.scroll_scale / dt, -dx * settings.scroll_scale / dt)  # px/s
+        # Smooth it: jitter and uneven frames otherwise come out as uneven little jumps. The
+        # average keeps the total distance; it only spreads it out over scroll_smoothing_s.
+        tau = settings.scroll_smoothing_s
+        blend = 1.0 if tau <= 0 else min(1.0, dt / tau)
+        self._scroll_velocity = [v + (w - v) * blend for v, w in zip(self._scroll_velocity, wanted, strict=True)]
+        self._scroll_remainder[0] += self._scroll_velocity[0] * dt
+        self._scroll_remainder[1] += self._scroll_velocity[1] * dt
         steps = [int(value) for value in self._scroll_remainder]
         if any(steps):
             self._scroll_remainder = [r - step for r, step in zip(self._scroll_remainder, steps, strict=True)]
@@ -588,6 +604,7 @@ class MouseController:
                 "last_error": self._error,
                 "held": [name for name, held in self._held.items() if held],
                 "scrolling": armed and self._gestures.ring_free() and not self._ring_menu,
+                "paused": armed and self._paused(self._previous_physical),
                 "menu": self._menu is not None,
                 "auto_arm": self.auto_arm,
                 "buttons": dict(self._buttons),

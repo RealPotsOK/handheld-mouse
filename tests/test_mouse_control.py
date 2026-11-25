@@ -572,9 +572,12 @@ def pointer_travel(rate, frames=40, settings=None):
     return rig.sink.x - 500, rig.sink.y - 400
 
 
+RAW = MouseSettings(scroll_smoothing_s=0)  # No scroll smoothing: exact per-frame comparisons.
+
+
 def test_ring_scrolls_exactly_as_the_pointer_would_move():
     up = pointer_travel((0, -40, 0))[1]  # Turning up moves the pointer up this far ...
-    rig = Rig().armed()  # (movement can be off: the ring scrolls either way)
+    rig = Rig(RAW).armed()  # (movement can be off: the ring scrolls either way)
     rig.run(40, buttons=SCROLL, rate=(0, -40, 0))  # ... and scrolls up the same distance.
     assert up < -20 and scroll_total(rig) == pytest.approx(-up, abs=1)
     assert not kinds(rig, "move")  # The pointer stays still.
@@ -589,7 +592,7 @@ def test_ring_scrolls_exactly_as_the_pointer_would_move():
 
 def test_fast_turns_scroll_further_like_the_pointer():
     def scrolled(rate, frames):
-        rig = Rig().armed()
+        rig = Rig(RAW).armed()
         rig.run(frames, buttons=SCROLL, rate=(0, rate, 0))
         return -scroll_total(rig)
 
@@ -600,7 +603,7 @@ def test_fast_turns_scroll_further_like_the_pointer():
 
 def test_roll_scrolls_sideways_in_the_pointer_direction_and_both_axes_work_together():
     right = pointer_travel((40, 0, 0))[0]
-    rig = Rig().armed()
+    rig = Rig(RAW).armed()
     rig.run(40, buttons=SCROLL, rate=(40, 0, 0))  # Roll right: scrolls right (negative wheel).
     assert right > 20 and scroll_total(rig, 2) == pytest.approx(-right, abs=1) and scroll_total(rig) == 0
     both = Rig().armed()
@@ -609,7 +612,7 @@ def test_roll_scrolls_sideways_in_the_pointer_direction_and_both_axes_work_toget
 
 
 def test_the_scroll_axes_can_be_chosen_including_a_twist():
-    rig = Rig(MouseSettings(scroll_axis_y="-z", scroll_axis_x="off")).armed()
+    rig = Rig(MouseSettings(scroll_axis_y="-z", scroll_axis_x="off", scroll_smoothing_s=0)).armed()
     rig.run(40, buttons=SCROLL, rate=(0, 0, 40))  # Reversed twist: turning +Z scrolls up.
     up = scroll_total(rig)
     assert up > 20
@@ -624,4 +627,34 @@ def test_scroll_axes_are_separate_from_the_pointer_axes():
     assert rig.sink.y == 400
     rig.run(20, buttons=SCROLL, rate=(0, 60, 0))  # ... but scrolls down.
     assert scroll_total(rig) < -20
+
+
+def test_scroll_smoothing_spreads_the_motion_but_keeps_the_distance():
+    raw = Rig(RAW).armed()
+    smooth = Rig().armed()  # Default smoothing (80 ms).
+    for rig in (raw, smooth):
+        for step in range(40):  # Jittery turn: alternating fast and slow frames.
+            rig.frame(buttons=SCROLL, rate=(0, -80 if step % 2 else 0, 0))
+    biggest = {id(rig): max(event[1] for event in kinds(rig, "scroll")) for rig in (raw, smooth)}
+    assert biggest[id(smooth)] < biggest[id(raw)]  # Smaller, more even events ...
+    smooth.run(100, buttons=SCROLL)  # ... and once it settles, the same total distance.
+    assert scroll_total(smooth) == pytest.approx(scroll_total(raw), abs=2)
+
+
+def test_a_pause_button_freezes_the_pointer_only_while_held():
+    rig = Rig()
+    rig.mouse.configure(MouseSettings(), {"SCROLL": "pause_move", "GAZE": "scroll"}, auto_arm=False)
+    rig.armed()
+    toggle_on(rig)
+    rig.run(20, rate=(60, 0, 0))
+    x = rig.sink.x
+    assert x > 500
+    rig.run(40, buttons=SCROLL, rate=(60, 60, 0))  # Ring held: the wrist moves nothing.
+    assert rig.sink.x == x and rig.sink.y == 400
+    assert rig.mouse.snapshot()["paused"] and rig.mouse.snapshot()["moving"]
+    rig.run(20, rate=(60, 0, 0))  # Released: moving again, still toggled on.
+    assert rig.sink.x > x and not rig.mouse.snapshot()["paused"]
+    rig.run(4, buttons=SCROLL)
+    rig.run(4)
+    assert not kinds(rig, "down") and not kinds(rig, "scroll")  # No click, no scroll.
 

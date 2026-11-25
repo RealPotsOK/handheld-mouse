@@ -15,13 +15,13 @@ Axis = Literal["+x", "-x", "+y", "-y", "+z", "-z"]
 ButtonName = Literal["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"]
 Role = Literal[
     "toggle_move", "left_click", "right_click", "scroll", "escape_back",
-    "middle_click", "escape", "back", "none",
+    "pause_move", "middle_click", "escape", "back", "none",
 ]
 assert set(Role.__args__) == set(ROLES)  # type: ignore[attr-defined]
 
 # Scroll distance 1x: scroll pixels per point the pointer would move for the same rotation. Scrolling
-# the pointer's full distance was far too fast, so 1x is a tenth of it.
-SCROLL_BASE = 0.1
+# the pointer's full distance was far too fast; 1x is what felt right in testing.
+SCROLL_BASE = 0.02
 
 # Shown on the page.
 BUTTON_LABELS = {"GAZE": "Top", "MOVE": "Thumb", "LEFT": "Index finger", "RIGHT": "Middle finger",
@@ -32,6 +32,7 @@ ROLE_LABELS = {
     "right_click": "Right click (hold to drag)",
     "scroll": "Scroll: hold and rotate (follows the controller) · tap for middle click",
     "escape_back": "Escape on tap · Back when held",
+    "pause_move": "Pause pointer while held",
     "middle_click": "Middle click",
     "escape": "Escape",
     "back": "Back",
@@ -57,6 +58,7 @@ class ControllerSettings(BaseModel):
     scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
     scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # 1x = SCROLL_BASE scroll px per pointer point.
+    scroll_smoothing: float = Field(0.08, ge=0.0, le=0.3)  # Seconds the scroll motion is averaged over.
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
 
@@ -80,6 +82,7 @@ class ControllerSettings(BaseModel):
             scroll_axis_x=self.scroll_axis_x,
             scroll_axis_y=self.scroll_axis_y,
             scroll_scale=self.scroll_distance * SCROLL_BASE,
+            scroll_smoothing_s=self.scroll_smoothing,
         )
 
 
