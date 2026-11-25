@@ -243,7 +243,7 @@
     $("imu").textContent = !live ? "–" : c.imu_ready ? "Calibrated" : "Calibrating – hold still";
     $("rate").textContent = c.frame_rate_hz ? `${Math.round(c.frame_rate_hz)} Hz` : "–";
     $("roll").textContent = live && m.roll_deg !== null && m.roll_deg !== undefined
-      ? `${m.roll_deg > 0 ? "+" : ""}${m.roll_deg}° (from how it was held when armed)` : "–";
+      ? `${m.roll_deg > 0 ? "+" : ""}${m.roll_deg}° (0° = held normally)` : "–";
     renderAxes(c.gyro_dps);
 
     $("arm").disabled = armed || !live || !m.available;

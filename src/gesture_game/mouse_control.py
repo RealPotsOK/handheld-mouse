@@ -150,7 +150,10 @@ class MouseController:
         self._gestures = ButtonGestures(self.settings.gesture_timing())
         self._ring_angles: tuple[int, int, int] | None = None  # Gyro angles when the ring went down.
         self._gravity: list[float] | None = None      # Up direction in sensor axes (unit vector).
-        self._upright = 1.0                           # Sign of Z-up when armed (how it is held).
+        # Held normally, Z points up (the accelerometer reads +1 g on Z). This is fixed on purpose:
+        # taking it from how the controller lay when it armed (often on its side on a desk) could
+        # call it upside down and reverse up / down.
+        self._upright = 1.0
         self._ring_menu = False                       # This ring hold steps a menu.
         self._menu: dict[str, Any] | None = None      # Context menu navigated with the ring.
         self._menu_candidate: tuple[float, float, float] | None = None  # Last right-click.
@@ -273,8 +276,6 @@ class MouseController:
             self._previous_physical = frame.buttons
             self._previous_buttons = self._logical(frame.buttons)
             self._gestures.reset(self._previous_buttons)
-            # Remember which way up it is held now: rolling is measured from here.
-            self._upright = -1.0 if self._gravity is not None and self._gravity[2] < 0 else 1.0
             self._state = "ARMED"
             self._reason = f"Armed · {self._move_hint()}"
             self._error = None
@@ -542,7 +543,7 @@ class MouseController:
         return sign * (rates[2] * cos_r + rates[1] * sin_r)
 
     def roll_deg(self) -> float | None:
-        """How far the controller is rolled from how it was held when armed, in degrees."""
+        """How far the controller is rolled from upright (Z up), in degrees; + is rolled right."""
         g = self._gravity
         if g is None or math.hypot(g[1], g[2]) < 0.2:
             return None

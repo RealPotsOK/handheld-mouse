@@ -724,3 +724,16 @@ def test_a_small_roll_while_moving_right_blends_a_little_twist_into_up_and_down(
     upright = pointer_travel((0, 40, 0), settings=FLAT)[1]
     assert rig.sink.y - y == pytest.approx(upright * 0.5, abs=3)
 
+
+def test_arming_while_lying_on_its_side_does_not_reverse_up_and_down():
+    upright = pointer_travel((0, 40, 0), settings=FLAT)[1]
+    rig = Rig(FLAT)
+    rig.gravity = [0.0, -0.98, -0.05]  # On its side on the desk, Z reading slightly negative.
+    rig.armed()
+    rig.run(100, rate=(180, 0, 0))  # Picked up: rolled back to upright (Z up).
+    rig.run(20)
+    assert rig.mouse.snapshot()["roll_deg"] == pytest.approx(0, abs=3)
+    toggle_on(rig)
+    rig.run(40, rate=(0, 40, 0))  # Pitch down moves the pointer down, as held normally.
+    assert rig.sink.y - 400 == pytest.approx(upright, abs=3)
+

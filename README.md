@@ -54,7 +54,8 @@ The **Settings** section of the page has:
   down (accelerometer, steadied by the gyro), so up / down stays world up / down however you roll
   the controller. Held normally, pitch (Y) moves the pointer up and down; rolled 90° to the side,
   twist (Z) does; in between it is pitch × cos(roll) + twist × sin(roll). Twist (wherever it is
-  used) gets the opposite mix. Scrolling follows it too. The page shows the current roll.
+  used) gets the opposite mix. Scrolling follows it too. "Held normally" is Z up; the page shows
+  the current roll (0° = held normally).
 - **Pointer speed** and **X / Y / Z axis speed** (each sensor axis on top of the pointer speed, so
   one rotation can be faster than another), 0.1× to 5×. There is no dead zone: the slowest
   rotation moves the pointer.
