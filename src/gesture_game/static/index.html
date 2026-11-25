@@ -112,6 +112,7 @@
     <dl>
       <dt>Gyro</dt><dd id="imu">–</dd>
       <dt>Frame rate</dt><dd id="rate">–</dd>
+      <dt>Roll</dt><dd id="roll">–</dd>
     </dl>
   </section>
 
@@ -130,6 +131,9 @@
     <div class="field"><label for="axis_y">Up / down</label><select id="axis_y"></select></div>
     <div class="field"><label for="axis_yaw">Also left / right</label><select id="axis_yaw"></select>
       <span class="hint muted small">An extra rotation added to left / right, or Off.</span></div>
+    <label class="check"><input type="checkbox" id="follow_gravity">
+      <span>Follow gravity when the controller is rolled<br>
+      <span class="muted small">Up / down stays up / down however you roll it: held normally, pitch (Y) moves it; rolled 90° to the side, twist (Z) does; in between, a mix. Twist works the opposite way round. Applies to scrolling too.</span></span></label>
 
     <h3>Speed</h3>
     <div class="field"><label for="pointer_speed">Pointer speed</label>
@@ -238,6 +242,8 @@
     }));
     $("imu").textContent = !live ? "–" : c.imu_ready ? "Calibrated" : "Calibrating – hold still";
     $("rate").textContent = c.frame_rate_hz ? `${Math.round(c.frame_rate_hz)} Hz` : "–";
+    $("roll").textContent = live && m.roll_deg !== null && m.roll_deg !== undefined
+      ? `${m.roll_deg > 0 ? "+" : ""}${m.roll_deg}° (from how it was held when armed)` : "–";
     renderAxes(c.gyro_dps);
 
     $("arm").disabled = armed || !live || !m.available;
@@ -309,7 +315,7 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, input[type=range], #auto_arm, #button-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, input[type=range], #auto_arm, #follow_gravity, #button-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
@@ -318,6 +324,7 @@
     for (const key of SLIDERS) $(key).value = s[key];
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
     $("auto_arm").checked = s.auto_arm;
+    $("follow_gravity").checked = s.follow_gravity;
     updateOutputs();
   }
 
@@ -327,6 +334,7 @@
       ...Object.fromEntries(SLIDERS.map((key) => [key, Number($(key).value)])),
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
       auto_arm: $("auto_arm").checked,
+      follow_gravity: $("follow_gravity").checked,
     };
   }
 

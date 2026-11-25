@@ -90,7 +90,7 @@ class Rig:
         self.mouse = MouseController(
             self.sink,
             self.state,
-            settings=settings or MouseSettings(),
+            settings=settings or MouseSettings(follow_gravity=False),
             clock=lambda: self.now,
             keys=self.keys,
             desktop=self.desktop,
@@ -547,7 +547,7 @@ def test_auto_arm_off_never_arms():
 
 def test_each_axis_has_its_own_speed():
     def travel(**gains):
-        rig = Rig(MouseSettings(**gains)).armed()
+        rig = Rig(MouseSettings(follow_gravity=False, **gains)).armed()
         toggle_on(rig)
         rig.run(40, rate=(40, 40, 0))  # Roll right and pitch down together.
         return rig.sink.x - 500, rig.sink.y - 400
@@ -612,7 +612,7 @@ def test_roll_scrolls_sideways_in_the_pointer_direction_and_both_axes_work_toget
 
 
 def test_the_scroll_axes_can_be_chosen_including_a_twist():
-    rig = Rig(MouseSettings(scroll_axis_y="-z", scroll_axis_x="off", scroll_smoothing_s=0)).armed()
+    rig = Rig(MouseSettings(scroll_axis_y="-z", scroll_axis_x="off", scroll_smoothing_s=0, follow_gravity=False)).armed()
     rig.run(40, buttons=SCROLL, rate=(0, 0, 40))  # Reversed twist: turning +Z scrolls up.
     up = scroll_total(rig)
     assert up > 20
@@ -657,4 +657,70 @@ def test_a_pause_button_freezes_the_pointer_only_while_held():
     rig.run(4, buttons=SCROLL)
     rig.run(4)
     assert not kinds(rig, "down") and not kinds(rig, "scroll")  # No click, no scroll.
+
+
+
+# Constant gain (motion proportional to rotation), up / down only, following gravity.
+FLAT = MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=True)
+
+
+def rolled(degrees, settings=FLAT):
+    """Armed held normally, then rolled right (movement off, so the roll moves nothing)."""
+    rig = Rig(settings).armed()
+    rig.run(100, rate=(degrees / 0.5, 0, 0))  # Over 0.5 s.
+    rig.run(20)
+    toggle_on(rig)
+    return rig
+
+
+def test_rolled_90_degrees_twist_moves_up_and_down_and_pitch_does_not():
+    upright = pointer_travel((0, -40, 0), settings=FLAT)[1]  # Held normally: pitch up moves up.
+    rig = rolled(90)
+    assert rig.mouse.snapshot()["roll_deg"] == pytest.approx(90, abs=2)
+    rig.run(40, rate=(0, -40, 0))  # Pitch is now sideways in the world: no up / down.
+    assert abs(rig.sink.y - 400) <= 1 and rig.sink.x == 500
+    rig.run(40, rate=(0, 0, 40))  # Twist is now the up / down rotation: 100 %.
+    assert rig.sink.y - 400 == pytest.approx(upright, abs=2) and rig.sink.x == 500
+
+
+def test_rolled_45_degrees_pitch_and_twist_each_count_about_70_percent():
+    upright = pointer_travel((0, 40, 0), settings=FLAT)[1]
+    pitch = rolled(45)
+    pitch.run(40, rate=(0, 40, 0))
+    twist = rolled(45)
+    twist.run(40, rate=(0, 0, -40))
+    assert pitch.sink.y - 400 == pytest.approx(upright * 0.707, abs=2)
+    assert twist.sink.y - 400 == pytest.approx(upright * 0.707, abs=2)
+
+
+def test_follow_gravity_can_be_turned_off():
+    rig = rolled(90, MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False))
+    rig.run(40, rate=(0, 0, 40))  # Twist: up / down is plain pitch, so nothing.
+    assert rig.sink.y == 400
+    rig.run(40, rate=(0, 40, 0))  # Pitch still moves up / down, whatever the roll.
+    assert rig.sink.y > 420
+
+
+def test_scrolling_follows_gravity_too():
+    rig = rolled(90, MouseSettings(acceleration=0.0, scroll_smoothing_s=0, follow_gravity=True))
+    rig.run(40, buttons=SCROLL, rate=(0, 0, 40))  # Rolled: twist scrolls up / down.
+    assert abs(scroll_total(rig)) > 20 and scroll_total(rig, 2) == 0
+
+
+def test_rolled_the_extra_twist_input_takes_pitch_the_opposite_way():
+    # Twist also moving left / right (axis_yaw): rolled 90 degrees, pitch is the world turn.
+    upright = pointer_travel((0, 0, 40), settings=MouseSettings(acceleration=0.0))[0]  # Twist, held normally.
+    rig = rolled(90, MouseSettings(acceleration=0.0, axis_yaw="-z", follow_gravity=True))
+    rig.run(40, rate=(0, 40, 0))
+    assert abs(rig.sink.x - 500) == pytest.approx(abs(upright), abs=2) and abs(rig.sink.y - 400) <= 1
+
+
+def test_a_small_roll_while_moving_right_blends_a_little_twist_into_up_and_down():
+    rig = Rig(FLAT).armed()
+    toggle_on(rig)
+    rig.run(50, rate=(120, 0, 0))  # Roll 30 degrees right: moves the pointer right ...
+    y = rig.sink.y
+    rig.run(40, rate=(0, 0, -40))  # ... so now twist moves it up / down about half as much.
+    upright = pointer_travel((0, 40, 0), settings=FLAT)[1]
+    assert rig.sink.y - y == pytest.approx(upright * 0.5, abs=3)
 

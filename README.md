@@ -50,6 +50,11 @@ The **Settings** section of the page has:
 - **Pointer axes**: which rotation moves the pointer left / right and up / down, plus an optional
   extra rotation for left / right (twist by default). Live X / Y / Z bars show which axis your
   movement uses; pick a reversed option if the pointer goes the wrong way.
+- **Follow gravity when the controller is rolled** (on by default): GestureGame tracks which way is
+  down (accelerometer, steadied by the gyro), so up / down stays world up / down however you roll
+  the controller. Held normally, pitch (Y) moves the pointer up and down; rolled 90° to the side,
+  twist (Z) does; in between it is pitch × cos(roll) + twist × sin(roll). Twist (wherever it is
+  used) gets the opposite mix. Scrolling follows it too. The page shows the current roll.
 - **Pointer speed** and **X / Y / Z axis speed** (each sensor axis on top of the pointer speed, so
   one rotation can be faster than another), 0.1× to 5×. There is no dead zone: the slowest
   rotation moves the pointer.

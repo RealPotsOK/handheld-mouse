@@ -55,6 +55,7 @@ class ControllerSettings(BaseModel):
     y_speed: float = Field(1.0, ge=0.1, le=5.0)
     z_speed: float = Field(1.0, ge=0.1, le=5.0)
     acceleration: float = Field(1.0, ge=0.0, le=1.0)  # 1 = fast flicks go further, 0 = none.
+    follow_gravity: bool = True  # Rolled: pitch and twist blend so up / down stays world up / down.
     scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
     scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # 1x = SCROLL_BASE scroll px per pointer point.
@@ -76,6 +77,7 @@ class ControllerSettings(BaseModel):
             gain_fast=MouseSettings.gain_fast * self.pointer_speed,
             gain_flat=MouseSettings.gain_flat * self.pointer_speed,
             acceleration=self.acceleration,
+            follow_gravity=self.follow_gravity,
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,

@@ -91,6 +91,9 @@ class MouseSettings:
     scroll_scale: float = 1.0     # Ring held: scroll pixels per pointer point the rotation would move.
     scroll_smoothing_s: float = 0.08  # Scroll motion is averaged over about this long (0: off).
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
+    follow_gravity: bool = True   # Rolled: pitch (Y) and twist (Z) blend by the roll angle, so up /
+                                  # down stays world up / down (see _world_rate).
+    gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
     menu_repeat_delay_s: float = 0.45  # Holding the tilt repeats after this ...
@@ -146,6 +149,8 @@ class MouseController:
         self._was_live = False
         self._gestures = ButtonGestures(self.settings.gesture_timing())
         self._ring_angles: tuple[int, int, int] | None = None  # Gyro angles when the ring went down.
+        self._gravity: list[float] | None = None      # Up direction in sensor axes (unit vector).
+        self._upright = 1.0                           # Sign of Z-up when armed (how it is held).
         self._ring_menu = False                       # This ring hold steps a menu.
         self._menu: dict[str, Any] | None = None      # Context menu navigated with the ring.
         self._menu_candidate: tuple[float, float, float] | None = None  # Last right-click.
@@ -268,6 +273,8 @@ class MouseController:
             self._previous_physical = frame.buttons
             self._previous_buttons = self._logical(frame.buttons)
             self._gestures.reset(self._previous_buttons)
+            # Remember which way up it is held now: rolling is measured from here.
+            self._upright = -1.0 if self._gravity is not None and self._gravity[2] < 0 else 1.0
             self._state = "ARMED"
             self._reason = f"Armed · {self._move_hint()}"
             self._error = None
@@ -292,6 +299,11 @@ class MouseController:
         with self._lock:
             previous_us = self._previous_device_us
             self._previous_device_us = frame.device_us
+            dt = None
+            if previous_us is not None:
+                dt = ((frame.device_us - previous_us) % (1 << 32)) / 1e6
+                dt = dt if 0 < dt <= 0.05 else None
+            self._update_gravity(frame.accel_mg, rates, dt)
             if self._state != "ARMED":
                 self._previous_physical = frame.buttons
                 self._previous_buttons = self._logical(frame.buttons)
@@ -355,10 +367,10 @@ class MouseController:
             return
 
         rates = self._scaled_rates(rates)
-        horizontal = self._axis_x[1] * rates[self._axis_x[0]]
+        horizontal = self._world_rate(self._axis_x, rates)
         if self._axis_yaw is not None:
-            horizontal += self._axis_yaw[1] * rates[self._axis_yaw[0]]
-        vertical = self._axis_y[1] * rates[self._axis_y[0]]
+            horizontal += self._world_rate(self._axis_yaw, rates)
+        vertical = self._world_rate(self._axis_y, rates)
         dx, dy = self._wrist_motion(horizontal, vertical, dt)
         if not (dx or dy):
             return
@@ -469,8 +481,8 @@ class MouseController:
             return
         # Exactly the pointer's motion, on the scroll axes, sent as scrolling instead.
         rates = self._scaled_rates(rates)
-        right = self._scroll_x[1] * rates[self._scroll_x[0]] if self._scroll_x else 0.0
-        down = self._scroll_y[1] * rates[self._scroll_y[0]] if self._scroll_y else 0.0
+        right = self._world_rate(self._scroll_x, rates) if self._scroll_x else 0.0
+        down = self._world_rate(self._scroll_y, rates) if self._scroll_y else 0.0
         dx, dy = self._wrist_motion(right, down, dt)
         # A positive wheel value scrolls up / left: turning up scrolls up, turning right scrolls right.
         wanted = (-dy * settings.scroll_scale / dt, -dx * settings.scroll_scale / dt)  # px/s
@@ -485,6 +497,56 @@ class MouseController:
         if any(steps):
             self._scroll_remainder = [r - step for r, step in zip(self._scroll_remainder, steps, strict=True)]
             self.sink.scroll(steps[0], steps[1])
+
+    def _update_gravity(self, accel_mg, rates, dt: float | None) -> None:
+        """Track which way is up in sensor axes: the gyro turns the estimate every frame and the
+        accelerometer slowly pulls it back, so moving the hand does not swing it around."""
+        accel = [value / 1000 for value in accel_mg]
+        norm = math.sqrt(sum(value * value for value in accel))
+        if norm < 0.3:
+            return
+        accel = [value / norm for value in accel]
+        if self._gravity is None or dt is None:
+            self._gravity = self._gravity or accel
+            return
+        g = self._gravity
+        if rates is not None:
+            # A direction fixed in the world, seen from the turning controller, turns by -omega x g.
+            wx, wy, wz = (math.radians(rate) for rate in rates)
+            g = [g[0] - (wy * g[2] - wz * g[1]) * dt,
+                 g[1] - (wz * g[0] - wx * g[2]) * dt,
+                 g[2] - (wx * g[1] - wy * g[0]) * dt]
+        blend = min(1.0, dt / self.settings.gravity_tau_s)
+        g = [old + (new - old) * blend for old, new in zip(g, accel, strict=True)]
+        norm = math.sqrt(sum(value * value for value in g)) or 1.0
+        self._gravity = [value / norm for value in g]
+
+    def _world_rate(self, axis: tuple[int, float], rates) -> float:
+        """Rotation rate for a signed axis setting, following gravity for pitch (Y) and twist (Z).
+
+        Rolling the controller (about X) by an angle r swaps the jobs of Y and Z. With
+        follow_gravity, pitch means pitch * cos(r) + twist * sin(r) — 100 % pitch held normally,
+        100 % twist rolled 90° — and twist the opposite blend, twist * cos(r) - pitch * sin(r).
+        So up / down stays world up / down however the controller is rolled. Roll is unchanged.
+        """
+        index, sign = axis
+        g = self._gravity
+        if not self.settings.follow_gravity or index == 0 or g is None:
+            return sign * rates[index]
+        size = math.hypot(g[1], g[2])
+        if size < 0.2:
+            return sign * rates[index]  # Pointing straight up or down: roll is undefined.
+        cos_r, sin_r = self._upright * g[2] / size, self._upright * g[1] / size
+        if index == 1:
+            return sign * (rates[1] * cos_r - rates[2] * sin_r)
+        return sign * (rates[2] * cos_r + rates[1] * sin_r)
+
+    def roll_deg(self) -> float | None:
+        """How far the controller is rolled from how it was held when armed, in degrees."""
+        g = self._gravity
+        if g is None or math.hypot(g[1], g[2]) < 0.2:
+            return None
+        return math.degrees(math.atan2(self._upright * g[1], self._upright * g[2]))
 
     def _scaled_rates(self, rates) -> list[float]:
         """Gyro rates (deg/s) times the per-axis speed settings."""
@@ -605,6 +667,7 @@ class MouseController:
                 "held": [name for name, held in self._held.items() if held],
                 "scrolling": armed and self._gestures.ring_free() and not self._ring_menu,
                 "paused": armed and self._paused(self._previous_physical),
+                "roll_deg": None if (roll := self.roll_deg()) is None else round(roll),
                 "menu": self._menu is not None,
                 "auto_arm": self.auto_arm,
                 "buttons": dict(self._buttons),
