@@ -50,6 +50,8 @@ class ControllerSettings(BaseModel):
     y_speed: float = Field(1.0, ge=0.1, le=5.0)
     z_speed: float = Field(1.0, ge=0.1, le=5.0)
     acceleration: float = Field(1.0, ge=0.0, le=1.0)  # 1 = fast flicks go further, 0 = none.
+    scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
+    scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
     scroll_amount: int = Field(120, ge=10, le=2000)   # Pixels per scroll step (one tilt).
     scroll_tilt: float = Field(3.0, ge=1.0, le=20.0)  # Degrees of ring tilt for one step.
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
@@ -72,6 +74,8 @@ class ControllerSettings(BaseModel):
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,
+            scroll_axis_x=self.scroll_axis_x,
+            scroll_axis_y=self.scroll_axis_y,
             scroll_step_px=self.scroll_amount,
             scroll_step_deg=self.scroll_tilt,
         )

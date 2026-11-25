@@ -607,3 +607,25 @@ def test_each_axis_has_its_own_speed():
     toggle_on(plain)
     plain.run(40, rate=(0, 0, 20))
     assert 500 - twist.sink.x > (500 - plain.sink.x) * 2.5
+
+
+def test_the_scroll_axes_can_be_chosen_including_a_twist():
+    rig = Rig(MouseSettings(scroll_axis_y="-z", scroll_axis_x="off")).armed()
+    rig.run(20, buttons=SCROLL, rate=(0, 0, 50))  # Twist 5 degrees: reversed Z scrolls up.
+    rig.run(20, buttons=SCROLL)
+    assert scroll_total(rig) == 120
+    rig.run(20, buttons=SCROLL, rate=(0, 0, -50))  # Back ...
+    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # ... then pitch: no longer scrolls.
+    rig.run(20, buttons=SCROLL, rate=(50, 0, 0))  # Roll: left / right scroll is off.
+    rig.run(20, buttons=SCROLL)
+    assert scroll_total(rig) == 120 and scroll_total(rig, 2) == 0
+
+
+def test_scroll_axes_are_separate_from_the_pointer_axes():
+    rig = Rig(MouseSettings(axis_y="+z", scroll_axis_y="+y")).armed()
+    toggle_on(rig)
+    rig.run(20, rate=(0, 60, 0))  # Pitch does not move the pointer (pointer up/down is Z) ...
+    assert rig.sink.y == 400
+    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # ... but still scrolls.
+    rig.run(20, buttons=SCROLL)
+    assert scroll_total(rig) == -120

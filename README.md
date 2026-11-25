@@ -56,6 +56,9 @@ The **Settings** section of the page has:
 - **Acceleration**, 0–100%: how much further fast flicks go than slow movement (6 points per
   degree when slow up to 22 when fast at 100%, the default; a constant 12 at 0%, all times the
   pointer speed).
+- **Up / down scroll** and **left / right scroll**: which rotation scrolls (default pitch and
+  roll), separate from the pointer axes, or Off. The tilt is measured by the gyro since you
+  pressed the ring, so any axis works, including twist.
 - **Scroll amount**: pixels per scroll step (default 120).
 - **Scroll tilt**: how far to tilt the ring from where you pressed it before a step scrolls
   (default 3°, 1–20°). The next step needs it back within 60% of that angle.

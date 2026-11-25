@@ -140,9 +140,16 @@
     <div class="field"><label for="acceleration">Acceleration</label>
       <div class="slider"><input type="range" id="acceleration" min="0" max="1" step="0.05"><output id="acceleration_out"></output></div>
       <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed.</span></div>
+
+    <h3>Scrolling</h3>
+    <p class="muted small" style="margin:0 0 6px">Hold the scroll button (the ring by default) and rotate. Each tilt past the scroll tilt scrolls one step; level back to tilt again, or keep holding the tilt to repeat. The X / Y / Z bars above show which axis you're rotating.</p>
+    <div class="field"><label for="scroll_axis_y">Up / down scroll</label><select id="scroll_axis_y"></select>
+      <span class="hint muted small">The rotation that scrolls down (the reversed option scrolls up), or Off.</span></div>
+    <div class="field"><label for="scroll_axis_x">Left / right scroll</label><select id="scroll_axis_x"></select>
+      <span class="hint muted small">The rotation that scrolls right, or Off.</span></div>
     <div class="field"><label for="scroll_amount">Scroll amount</label>
       <div class="slider"><input type="range" id="scroll_amount" min="10" max="1000" step="10"><output id="scroll_amount_out"></output></div>
-      <span class="hint muted small">Pixels per scroll step. Hold the ring and tilt for one step; level back to tilt again, or keep holding the tilt to repeat.</span></div>
+      <span class="hint muted small">Pixels per scroll step.</span></div>
     <div class="field"><label for="scroll_tilt">Scroll tilt</label>
       <div class="slider"><input type="range" id="scroll_tilt" min="1" max="20" step="0.5"><output id="scroll_tilt_out"></output></div>
       <span class="hint muted small">How far to tilt (from where you pressed the ring) before a step scrolls. Lower is more sensitive.</span></div>
@@ -166,6 +173,7 @@
 <script>
   const $ = (id) => document.getElementById(id);
   const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
+  const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x"];
   const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_amount", "scroll_tilt"];
   const FORMAT = {
     acceleration: (v) => Math.round(v * 100) + "%",
@@ -276,6 +284,8 @@
     options($("axis_x"), signed);
     options($("axis_y"), signed);
     options($("axis_yaw"), Object.entries(axes));
+    options($("scroll_axis_y"), Object.entries(axes));
+    options($("scroll_axis_x"), Object.entries(axes));
     $("button-fields").replaceChildren(...BUTTON_ORDER.map((bit) => {
       const field = Object.assign(document.createElement("div"), { className: "field" });
       const label = Object.assign(document.createElement("label"), { textContent: buttons[bit] });
@@ -285,12 +295,12 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, input[type=range], #auto_arm, #button-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, input[type=range], #auto_arm, #button-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
   function fillForm(s) {
-    for (const key of ["axis_x", "axis_y", "axis_yaw"]) $(key).value = s[key];
+    for (const key of AXIS_FIELDS) $(key).value = s[key];
     for (const key of SLIDERS) $(key).value = s[key];
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
     $("auto_arm").checked = s.auto_arm;
@@ -299,9 +309,7 @@
 
   function readForm() {
     return {
-      axis_x: $("axis_x").value,
-      axis_y: $("axis_y").value,
-      axis_yaw: $("axis_yaw").value,
+      ...Object.fromEntries(AXIS_FIELDS.map((key) => [key, $(key).value])),
       ...Object.fromEntries(SLIDERS.map((key) => [key, Number($(key).value)])),
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
       auto_arm: $("auto_arm").checked,

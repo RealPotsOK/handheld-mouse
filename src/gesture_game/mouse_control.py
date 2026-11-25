@@ -86,6 +86,8 @@ class MouseSettings:
     fast_dps: float = 150.0       # Speed at which the gain reaches gain_fast.
     gain_flat: float = 12.0       # Points per degree at every speed when acceleration is 0.
     acceleration: float = 1.0     # 1: slow → gain_slow, fast → gain_fast. 0: always gain_flat.
+    scroll_axis_y: str = "+y"     # Ring held: rotation that scrolls down (pitch nose-down) ...
+    scroll_axis_x: str = "+x"     # ... and right (roll right). "off" disables that direction.
     scroll_step_px: float = 120.0  # Ring held: each tilt scrolls this many pixels ...
     scroll_step_deg: float = 3.0  # ... once the tilt from the press angle reaches this ...
     scroll_rearm: float = 0.6     # ... and the next step needs it back within this share of it.
@@ -110,14 +112,9 @@ def _clamp(value: float, low: float, high: float) -> float:
     return min(high, max(low, value))
 
 
-def _angle_about(axis: int, before: list[float], after: list[float]) -> float:
-    """Signed angle (degrees) that turns ``before`` into ``after`` about a sensor axis."""
-    b, c = (axis + 1) % 3, (axis + 2) % 3
-    if math.hypot(before[b], before[c]) < 0.3 or math.hypot(after[b], after[c]) < 0.3:
-        return 0.0  # Gravity lies along this axis: turning about it cannot be measured.
-    cross = before[b] * after[c] - before[c] * after[b]
-    dot = before[b] * after[b] + before[c] * after[c]
-    return math.degrees(math.atan2(cross, dot))
+def _wrapped_mdeg(after: int, before: int) -> int:
+    """Difference of two cumulative i32 millidegree angles from the controller, across wraps."""
+    return ((after - before + (1 << 31)) % (1 << 32)) - (1 << 31)
 
 
 def _union(rects: list[Rect]) -> Rect:
@@ -152,8 +149,7 @@ class MouseController:
         self._auto_pending = False                    # Controller just connected: auto-arm once.
         self._was_live = False
         self._gestures = ButtonGestures(self.settings.gesture_timing())
-        self._gravity: list[float] | None = None      # Low-passed accelerometer direction.
-        self._ring_neutral: list[float] | None = None  # Gravity when the ring went down.
+        self._ring_angles: tuple[int, int, int] | None = None  # Gyro angles when the ring went down.
         self._ring_menu = False                       # This ring hold steps a menu.
         self._menu: dict[str, Any] | None = None      # Context menu navigated with the ring.
         self._menu_candidate: tuple[float, float, float] | None = None  # Last right-click.
@@ -235,6 +231,8 @@ class MouseController:
         self._axis_x = parse_axis(self.settings.axis_x)
         self._axis_y = parse_axis(self.settings.axis_y)
         self._axis_yaw = None if self.settings.axis_yaw == "off" else parse_axis(self.settings.axis_yaw)
+        self._scroll_x = None if self.settings.scroll_axis_x == "off" else parse_axis(self.settings.scroll_axis_x)
+        self._scroll_y = None if self.settings.scroll_axis_y == "off" else parse_axis(self.settings.scroll_axis_y)
 
     def _move_hint(self) -> str:
         names = [BUTTON_NAMES[name] for name, role in self._buttons.items() if role == "toggle_move"]
@@ -309,11 +307,10 @@ class MouseController:
         changed = buttons ^ self._previous_buttons
         self._previous_buttons = buttons
         previous_physical, self._previous_physical = self._previous_physical, physical
-        self._update_gravity(frame.accel_mg)
 
         x, y = self.sink.position()
         if changed & SCROLL and buttons & SCROLL:
-            self._ring_neutral = self._gravity
+            self._ring_angles = frame.angle_mdeg
             self._scroll_step = {"held": None, "next": 0.0}
             self._ring_menu = self._menu_ready(x, y, now)
         for command in self._gestures.update(buttons, now):
@@ -346,7 +343,7 @@ class MouseController:
         if buttons & SCROLL:
             self._remainder = [0.0, 0.0]
             if self._gestures.ring_free():
-                self._ring_tilt(now, dt)
+                self._ring_tilt(frame.angle_mdeg, now)
             return
 
         if not self._moving or rates is None or not frame.imu_ready or dt is None:
@@ -449,30 +446,22 @@ class MouseController:
 
     # Ring tilt: scroll and menu steps ---------------------------------------------------------
 
-    def _update_gravity(self, accel_mg: tuple[int, int, int]) -> None:
-        g = [value / 1000 for value in accel_mg]
-        norm = math.sqrt(sum(value * value for value in g))
-        if norm < 0.3:
-            return
-        g = [value / norm for value in g]
-        if self._gravity is None:
-            self._gravity = g
-            return
-        blended = [old + (new - old) * 0.2 for old, new in zip(self._gravity, g, strict=True)]
-        norm = math.sqrt(sum(value * value for value in blended)) or 1.0
-        self._gravity = [value / norm for value in blended]
+    def _tilt(self, angles: tuple[int, int, int]) -> tuple[float, float] | None:
+        """(right, down) tilt in degrees since the ring went down, on the scroll axes.
 
-    def _tilt(self) -> tuple[float, float] | None:
-        """(roll right, pitch nose-down) in degrees since the ring went down, from gravity."""
-        if self._ring_neutral is None or self._gravity is None:
+        Measured by the gyro (the controller's bias-corrected rotation angles), so any axis works,
+        including twisting about the one pointing at the floor.
+        """
+        if self._ring_angles is None:
             return None
-        horizontal = -_angle_about(self._axis_x[0], self._ring_neutral, self._gravity) * self._axis_x[1]
-        vertical = -_angle_about(self._axis_y[0], self._ring_neutral, self._gravity) * self._axis_y[1]
+        turned = [_wrapped_mdeg(a, b) / 1000 for a, b in zip(angles, self._ring_angles, strict=True)]
+        horizontal = self._scroll_x[1] * turned[self._scroll_x[0]] if self._scroll_x else 0.0
+        vertical = self._scroll_y[1] * turned[self._scroll_y[0]] if self._scroll_y else 0.0
         return horizontal, vertical
 
-    def _ring_tilt(self, now: float, dt: float | None) -> None:
+    def _ring_tilt(self, angles: tuple[int, int, int], now: float) -> None:
         settings = self.settings
-        tilt = self._tilt()
+        tilt = self._tilt(angles)
         if tilt is None:
             return
         horizontal, vertical = tilt
@@ -552,7 +541,7 @@ class MouseController:
         self._menu = None
         self._menu_candidate = None
         self._ring_menu = False
-        self._ring_neutral = None
+        self._ring_angles = None
         self._swallow_left = False
 
     # Output ----------------------------------------------------------------------------------
