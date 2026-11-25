@@ -63,6 +63,10 @@ _CG_BUTTON = {"left": 0, "right": 1, "middle": 2, "back": 3}
 _CLICK_STATE = 1
 _DELTA_X = 4
 _DELTA_Y = 5
+# Marks a scroll event as continuous (trackpad-like). Without it, apps treat each event as a
+# mouse-wheel notch, read it in lines and apply wheel acceleration: a burst of small events (one
+# per controller frame) then scrolls whole pages at a time.
+_SCROLL_IS_CONTINUOUS = 88
 _HID_EVENT_TAP = 0
 _SCROLL_UNIT_PIXEL = 0
 
@@ -179,7 +183,10 @@ class MacOSMouseSink:
         self._send(event)
 
     def scroll(self, vertical: int, horizontal: int) -> None:
-        self._send(self._scroll_event(None, _SCROLL_UNIT_PIXEL, 2, vertical, horizontal, 0))
+        event = self._scroll_event(None, _SCROLL_UNIT_PIXEL, 2, vertical, horizontal, 0)
+        if event:
+            self._set_field(event, _SCROLL_IS_CONTINUOUS, 1)  # Exact pixels, no wheel acceleration.
+        self._send(event)
 
 
 class DisabledMouseSink:
