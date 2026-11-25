@@ -58,9 +58,14 @@ The **Settings** section of the page has:
   pointer speed).
 - **Up / down scroll** and **left / right scroll**: which rotation scrolls (default pitch and
   roll), separate from the pointer axes, or Off.
-- **Scroll distance**: how far the page scrolls for a rotation. 1× scrolls a tenth of the distance
-  the pointer would move for the same rotation. Pointer speed, the axis speeds and acceleration apply to
-  scrolling too.
+- **Scroll distance**: how far the page scrolls for a rotation (1× scrolls 2% of the distance the
+  pointer would move for the same rotation). Pointer speed, the axis speeds and acceleration apply
+  to scrolling too.
+- **Scroll smoothing**: averages the scroll motion over this long (default 80 ms, 0–300 ms) so it
+  glides instead of jumping; 0 turns it off.
+- **Buttons**: an action for each of the five buttons: toggle pointer movement, left click, right
+  click, scroll (hold and rotate, tap for middle click), Escape / Back, pause pointer while held
+  (freezes the pointer only while the button is down), middle click, Escape, Back, or nothing.
 - **Arm automatically when the controller connects**: arms once each time the controller is
   plugged in or turned on (and at startup if it is already connected), after the gyro calibrates
   and with no button held. Movement still starts off. If you select **Disarm**, it stays disarmed
