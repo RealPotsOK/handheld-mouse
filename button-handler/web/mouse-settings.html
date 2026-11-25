@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GestureGame Mouse settings</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4; --card: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --on: #1f8a4c; --on-bg: #e3f4ea; --warn: #b4540a; --warn-bg: #fdf0e3;
+    --bad: #b3261e; --bad-bg: #fbe9e7; --accent: #1d1d1b; --accent-text: #fff; --bar: #c9c8c2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --card: #1f1f1d; --text: #ecebe6; --muted: #9a9a94; --line: #33332f;
+      --on: #5fd08f; --on-bg: #1b3326; --warn: #f0a460; --warn-bg: #3a2a1a;
+      --bad: #ff8a80; --bad-bg: #3b1d1b; --accent: #ecebe6; --accent-text: #161615; --bar: #4a4a45;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h3 { font-size: 15px; margin: 22px 0 10px; }
+  h3:first-of-type { margin-top: 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 18px 20px; margin-bottom: 16px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+             color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px;
+           font-weight: 600; background: var(--line); color: var(--muted); }
+  .badge.on { background: var(--on-bg); color: var(--on); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .badge.bad { background: var(--bad-bg); color: var(--bad); }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .err { color: var(--bad); }
+  .warn-text { color: var(--warn); }
+  button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 18px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; align-items: center; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .pill { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .pill.down { background: var(--on-bg); color: var(--on); border-color: transparent; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 0; }
+  dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  td:first-child { width: 42%; font-weight: 600; padding-right: 12px; }
+  tr:first-child td { border-top: 0; }
+  .field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; padding: 7px 0; }
+  .field label { font-weight: 600; }
+  .field .hint { grid-column: 2; margin-top: -6px; }
+  select, input[type=range] { font: inherit; width: 100%; max-width: 360px; }
+  select { padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  .slider { display: flex; align-items: center; gap: 12px; }
+  .slider output { min-width: 60px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .axes { display: grid; grid-template-columns: 24px 1fr 64px; gap: 6px 10px; align-items: center;
+          max-width: 420px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+  .axes .track { height: 8px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
+  .axes .fill { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--bar); }
+  .axes .hot .fill { background: var(--on); }
+  .axes .hot { font-weight: 700; color: var(--on); }
+  .check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
+  .check input { margin-top: 4px; width: 16px; height: 16px; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  fieldset:disabled { opacity: .45; }
+  @media (max-width: 560px) { .field { grid-template-columns: 1fr; } .field .hint { grid-column: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>GestureGame Mouse</h1>
+  <p class="sub">Settings for the controller. They are stored on the controller itself, so it works as a mouse on any computer without this page or any program running.</p>
+
+  <section class="card">
+    <h2>Controller</h2>
+    <div id="unsupported" class="err" hidden>This browser can't talk to the controller. Open this page in Chrome or Edge on a computer.</div>
+    <div class="row">
+      <span class="badge" id="link">Not connected</span>
+      <span class="muted small" id="info"></span>
+    </div>
+    <p class="muted small" id="how">Plug the controller in with its USB cable, then select Connect and pick “GestureGame Mouse” (or the USB serial port) from the list.</p>
+    <div class="pills" id="buttons"></div>
+    <dl>
+      <dt>Gyro</dt><dd id="imu">–</dd>
+      <dt>Pointer</dt><dd id="moving">–</dd>
+      <dt>Roll</dt><dd id="roll">–</dd>
+      <dt>Sending to</dt><dd id="transport">–</dd>
+    </dl>
+    <div class="actions">
+      <button class="primary" id="connect">Connect</button>
+      <button id="recalibrate" disabled>Recalibrate gyro</button>
+      <span class="small" id="status"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Controls</h2>
+    <table id="controls"></table>
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+    <p class="muted small" style="margin:0 0 6px">Changes take effect on the controller straight away so you can try them. Select Save to keep them after it's turned off.</p>
+    <fieldset id="form" disabled>
+      <h3>Pointer axes</h3>
+      <p class="muted small" style="margin:0 0 6px">Rotate the controller the way you want to move the pointer and watch which axis lights up. Pick the reversed option if the pointer goes the wrong way.</p>
+      <div class="axes" id="axes"></div>
+      <div class="field"><label for="axis_x">Left / right</label><select id="axis_x"></select></div>
+      <div class="field"><label for="axis_y">Up / down</label><select id="axis_y"></select></div>
+      <div class="field"><label for="axis_yaw">Also left / right</label><select id="axis_yaw"></select>
+        <span class="hint muted small">An extra rotation added to left / right, or Off.</span></div>
+      <label class="check"><input type="checkbox" id="follow_gravity">
+        <span>Follow gravity when the controller is rolled<br>
+        <span class="muted small">Up / down stays up / down however you roll it: held normally, pitch (Y) moves it; rolled 90° to the side, twist (Z) does; in between, a mix. Twist works the opposite way round. Applies to scrolling too.</span></span></label>
+
+      <h3>Speed</h3>
+      <div class="field"><label for="pointer_speed">Pointer speed</label>
+        <div class="slider"><input type="range" id="pointer_speed" min="0.1" max="5" step="0.1"><output id="pointer_speed_out"></output></div></div>
+      <div class="field"><label for="x_speed">X axis speed</label>
+        <div class="slider"><input type="range" id="x_speed" min="0.1" max="5" step="0.1"><output id="x_speed_out"></output></div></div>
+      <div class="field"><label for="y_speed">Y axis speed</label>
+        <div class="slider"><input type="range" id="y_speed" min="0.1" max="5" step="0.1"><output id="y_speed_out"></output></div></div>
+      <div class="field"><label for="z_speed">Z axis speed</label>
+        <div class="slider"><input type="range" id="z_speed" min="0.1" max="5" step="0.1"><output id="z_speed_out"></output></div>
+        <span class="hint muted small">Each axis (the X / Y / Z bars above) on top of the pointer speed.</span></div>
+      <div class="field"><label for="acceleration">Acceleration</label>
+        <div class="slider"><input type="range" id="acceleration" min="0" max="1" step="0.05"><output id="acceleration_out"></output></div>
+        <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed. The computer's own pointer acceleration applies on top; turn it off in the computer's mouse settings for the most predictable feel.</span></div>
+
+      <h3>Scrolling</h3>
+      <p class="muted small" style="margin:0 0 6px">Hold the scroll button (the ring by default) and rotate: the page scrolls the way the pointer would move. The controller sends mouse-wheel notches, so how far each notch goes is up to the computer.</p>
+      <div class="field"><label for="scroll_axis_y">Up / down scroll</label><select id="scroll_axis_y"></select>
+        <span class="hint muted small">Pick the reversed option if it scrolls the wrong way (for example with natural scrolling on).</span></div>
+      <div class="field"><label for="scroll_axis_x">Left / right scroll</label><select id="scroll_axis_x"></select></div>
+      <div class="field"><label for="scroll_distance">Scroll distance</label>
+        <div class="slider"><input type="range" id="scroll_distance" min="0.1" max="5" step="0.05"><output id="scroll_distance_out"></output></div></div>
+      <div class="field"><label for="scroll_smoothing">Scroll smoothing</label>
+        <div class="slider"><input type="range" id="scroll_smoothing" min="0" max="0.3" step="0.01"><output id="scroll_smoothing_out"></output></div>
+        <span class="hint muted small">Averages the scroll motion over this long; 0 is off.</span></div>
+
+      <h3>Buttons</h3>
+      <div id="button-fields"></div>
+      <div class="small warn-text" id="no-move" hidden>No button is set to “Toggle pointer movement”, so the pointer can't move.</div>
+    </fieldset>
+    <div class="actions">
+      <button class="primary" id="save" disabled>Save to controller</button>
+      <button id="defaults" disabled>Reset to defaults</button>
+      <span class="small muted" id="save-status"></span>
+    </div>
+  </section>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const BUTTONS = [["GAZE", "Top"], ["MOVE", "Thumb"], ["LEFT", "Index finger"], ["RIGHT", "Middle finger"], ["SCROLL", "Ring finger"]];
+  const ROLES = {
+    toggle_move: "Toggle pointer movement",
+    left_click: "Left click (hold to drag)",
+    right_click: "Right click (hold to drag)",
+    scroll: "Scroll: hold and rotate · tap for middle click",
+    escape_back: "Escape on tap · Back when held",
+    pause_move: "Pause pointer while held",
+    middle_click: "Middle click",
+    escape: "Escape",
+    back: "Back",
+    none: "Nothing",
+  };
+  const AXES = { "+x": "Roll (X)", "-x": "Roll reversed (−X)", "+y": "Pitch (Y)", "-y": "Pitch reversed (−Y)",
+                 "+z": "Twist (Z)", "-z": "Twist reversed (−Z)", off: "Off" };
+  const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_smoothing"];
+  const FORMAT = {
+    acceleration: (v) => Math.round(v * 100) + "%",
+    scroll_distance: (v) => Math.round(v * 100) / 100 + "×",
+    scroll_smoothing: (v) => (v === 0 ? "Off" : Math.round(v * 1000) + " ms"),
+  };
+
+  let port = null, writer = null, reading = false;
+  let device = {};        // Settings as the controller last reported them (cfg lines).
+  let saved = null;       // What is stored on the controller (after get or save).
+  let incoming = {};      // cfg lines being collected until "end".
+
+  function options(select, entries) {
+    select.replaceChildren(...entries.map(([value, label]) => Object.assign(document.createElement("option"), { value, textContent: label })));
+  }
+  function setBadge(el, text, kind) { el.textContent = text; el.className = "badge" + (kind ? " " + kind : ""); }
+
+  // ---- Form -------------------------------------------------------------------------------------
+  function buildForm() {
+    options($("axis_x"), Object.entries(AXES).filter(([v]) => v !== "off"));
+    options($("axis_y"), Object.entries(AXES).filter(([v]) => v !== "off"));
+    for (const id of ["axis_yaw", "scroll_axis_y", "scroll_axis_x"]) options($(id), Object.entries(AXES));
+    $("button-fields").replaceChildren(...BUTTONS.map(([bit, name]) => {
+      const field = Object.assign(document.createElement("div"), { className: "field" });
+      const select = Object.assign(document.createElement("select"), { id: "btn_" + bit });
+      const label = Object.assign(document.createElement("label"), { textContent: name, htmlFor: select.id });
+      options(select, Object.entries(ROLES));
+      field.append(label, select);
+      return field;
+    }));
+    for (const id of [...AXIS_FIELDS, ...BUTTONS.map(([bit]) => "btn_" + bit)]) $(id).addEventListener("change", () => send(id, $(id).value));
+    $("follow_gravity").addEventListener("change", () => send("follow_gravity", $("follow_gravity").checked ? "1" : "0"));
+    for (const id of SLIDERS) {
+      let timer = null;
+      $(id).addEventListener("input", () => {
+        showOutputs();
+        clearTimeout(timer);
+        timer = setTimeout(() => send(id, $(id).value), 120);  // Don't flood the controller while dragging.
+      });
+    }
+  }
+
+  function fillForm(s) {
+    for (const id of AXIS_FIELDS) if (s[id] !== undefined) $(id).value = s[id];
+    for (const id of SLIDERS) if (s[id] !== undefined) $(id).value = s[id];
+    for (const [bit] of BUTTONS) if (s["btn_" + bit] !== undefined) $("btn_" + bit).value = s["btn_" + bit];
+    $("follow_gravity").checked = s.follow_gravity === "1";
+    showOutputs();
+    renderControls();
+  }
+
+  function showOutputs() {
+    for (const id of SLIDERS) {
+      const v = Number($(id).value);
+      $(id + "_out").textContent = FORMAT[id] ? FORMAT[id](v) : v.toFixed(1) + "×";
+    }
+    $("no-move").hidden = BUTTONS.some(([bit]) => $("btn_" + bit).value === "toggle_move");
+  }
+
+  function renderControls() {
+    const rows = [["Rotate the wrist", "Moves the pointer while movement is on."],
+                  ...BUTTONS.map(([bit, name]) => [name, ROLES[$("btn_" + bit).value] || "–"])];
+    $("controls").replaceChildren(...rows.map(([a, b]) => {
+      const tr = document.createElement("tr");
+      tr.append(Object.assign(document.createElement("td"), { textContent: a }), Object.assign(document.createElement("td"), { textContent: b }));
+      return tr;
+    }));
+  }
+
+  // "1.00" from the controller and "1" from a slider are the same value.
+  const same = (a, b) => a === b || (a !== "" && b !== "" && !isNaN(a) && !isNaN(b) && Number(a) === Number(b));
+  function unsaved() { return !!saved && Object.keys({ ...device, ...saved }).some((k) => !same(device[k], saved[k])); }
+  function showSaveState(text, error) {
+    $("save").disabled = !port || !unsaved();
+    $("save-status").textContent = text !== undefined ? text : unsaved() ? "Unsaved changes (trying them on the controller now)" : "";
+    $("save-status").className = "small " + (error ? "err" : "muted");
+  }
+
+  // ---- Serial -----------------------------------------------------------------------------------
+  async function write(lineText) {
+    if (!writer) return;
+    await writer.write(new TextEncoder().encode(lineText + "\n"));
+  }
+  async function send(key, value) {
+    if (!port) return;
+    device[key] = String(value);
+    renderControls();
+    showOutputs();
+    await write(`set ${key} ${value}`);
+    showSaveState();
+  }
+
+  function handleLine(text) {
+    const [kind, ...rest] = text.trim().split(" ");
+    if (kind === "cfg") incoming[rest[0]] = rest.slice(1).join(" ");
+    else if (kind === "end") {
+      device = { ...incoming };
+      if (!saved) saved = { ...incoming };  // Just connected: this is what the controller has stored.
+      incoming = {};
+      fillForm(device);
+      $("form").disabled = false;
+      $("defaults").disabled = false;
+      showSaveState();
+    } else if (kind === "info") $("info").textContent = rest[0] === "gesturegame-mouse" ? `Firmware ${rest[0]} ${rest[1]}` : rest.join(" ");
+    else if (kind === "live") renderLive(rest.map(Number));
+    else if (kind === "saved") { saved = { ...device }; showSaveState("Saved on the controller"); }
+    else if (kind === "err") showSaveState("Controller said: " + rest.join(" "), true);
+  }
+
+  function renderLive([buttons, rx, ry, rz, roll, moving, paused, imu, usb, ble]) {
+    $("buttons").replaceChildren(...BUTTONS.map(([, name], i) =>
+      Object.assign(document.createElement("span"), { className: "pill" + (buttons & (1 << i) ? " down" : ""), textContent: name.split(" ")[0] })));
+    $("imu").textContent = imu ? "Calibrated" : "Calibrating – hold still";
+    $("moving").textContent = paused && moving ? "Paused" : moving ? "Movement on" : "Movement off (press the toggle button)";
+    $("roll").textContent = roll === 999 ? "–" : `${roll > 0 ? "+" : ""}${roll}° (0° = held normally)`;
+    $("transport").textContent = usb ? "This computer over USB" : ble ? "Bluetooth" : "Nothing (connect over USB or pair it in Bluetooth settings)";
+    renderAxes([rx, ry, rz]);
+  }
+
+  function renderAxes(values) {
+    const mags = values.map(Math.abs), hottest = Math.max(...mags) > 20 ? mags.indexOf(Math.max(...mags)) : -1;
+    $("axes").replaceChildren(...["X", "Y", "Z"].flatMap((name, i) => {
+      const hot = i === hottest ? "hot" : "";
+      const track = Object.assign(document.createElement("div"), { className: "track " + hot });
+      const fill = Object.assign(document.createElement("div"), { className: "fill" });
+      const share = Math.min(1, mags[i] / 300) * 50;
+      fill.style.left = (values[i] < 0 ? 50 - share : 50) + "%";
+      fill.style.width = share + "%";
+      track.append(fill);
+      return [Object.assign(document.createElement("span"), { textContent: name, className: hot }), track,
+              Object.assign(document.createElement("span"), { textContent: `${values[i] >= 0 ? "+" : "−"}${mags[i].toFixed(0)}°/s`, className: hot })];
+    }));
+  }
+
+  async function readLoop() {
+    const decoder = new TextDecoder();
+    let buffer = "";
+    reading = true;
+    while (port && port.readable && reading) {
+      const reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let nl;
+          while ((nl = buffer.indexOf("\n")) >= 0) {
+            handleLine(buffer.slice(0, nl));
+            buffer = buffer.slice(nl + 1);
+          }
+        }
+      } catch (error) {
+        break;  // Unplugged.
+      } finally {
+        reader.releaseLock();
+      }
+    }
+    disconnected();
+  }
+
+  async function connect() {
+    try {
+      const chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] });
+      await chosen.open({ baudRate: 115200 });
+      port = chosen;
+      writer = port.writable.getWriter();
+      setBadge($("link"), "Connected", "on");
+      $("how").hidden = true;
+      $("connect").textContent = "Disconnect";
+      $("recalibrate").disabled = false;
+      readLoop();
+      saved = null;
+      await write("get");
+      await write("live on");
+    } catch (error) {
+      if (error.name !== "NotFoundError") setBadge($("link"), "Could not connect: " + error.message, "bad");
+    }
+  }
+
+  async function disconnect() {
+    reading = false;
+    try { await write("live off"); } catch {}
+    try { writer.releaseLock(); } catch {}
+    try { await port.close(); } catch {}
+    disconnected();
+  }
+
+  function disconnected() {
+    if (!port && !writer) return;
+    port = null; writer = null;
+    setBadge($("link"), "Not connected", "");
+    $("how").hidden = false;
+    $("connect").textContent = "Connect";
+    $("recalibrate").disabled = true;
+    $("form").disabled = true;
+    $("defaults").disabled = true;
+    showSaveState(unsaved() ? "Disconnected before saving: the controller keeps the last saved settings after a restart." : "");
+    $("save").disabled = true;
+  }
+
+  // ---- Buttons ----------------------------------------------------------------------------------
+  $("connect").onclick = () => (port ? disconnect() : connect());
+  $("recalibrate").onclick = () => write("recal");
+  $("save").onclick = async () => {
+    $("save").disabled = true;
+    showSaveState("Saving…");
+    await write("save");
+  };
+  $("defaults").onclick = () => write("defaults");  // The controller replies with the defaults (not saved until Save).
+  window.addEventListener("beforeunload", (event) => { if (port && unsaved()) event.preventDefault(); });
+
+  buildForm();
+  renderControls();
+  renderAxes([0, 0, 0]);
+  if (!("serial" in navigator)) {
+    $("unsupported").hidden = false;
+    $("connect").disabled = true;
+  } else {
+    navigator.serial.addEventListener("disconnect", (event) => { if (event.target === port) disconnected(); });
+  }
+</script>
+</body>
+</html>

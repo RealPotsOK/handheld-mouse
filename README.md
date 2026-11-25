@@ -7,6 +7,11 @@ no camera or gaze tracking.
 The camera tracking, gaze calibration, full Control Center and Forward Run Lab live on the
 `main` branch. This branch (`controller-only`) keeps just the controller mouse.
 
+> **No program needed:** the [mouse firmware](button-handler/firmware/XIAO_ESP32S3_Mouse/README.md)
+> makes the controller a real USB / Bluetooth mouse with the same settings, stored on the controller
+> and changed from `button-handler/web/mouse-settings.html` in Chrome. The rest of this README is
+> the Mac app, which needs the `XIAO_ESP32S3_Controller` firmware instead.
+
 ## Run it
 
 Grant Accessibility permission to the terminal you launch it from (System Settings > Privacy &
