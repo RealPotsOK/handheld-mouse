@@ -19,6 +19,10 @@ Role = Literal[
 ]
 assert set(Role.__args__) == set(ROLES)  # type: ignore[attr-defined]
 
+# Scroll distance 1x: scroll pixels per point the pointer would move for the same rotation. Scrolling
+# the pointer's full distance was far too fast, so 1x is a tenth of it.
+SCROLL_BASE = 0.1
+
 # Shown on the page.
 BUTTON_LABELS = {"GAZE": "Top", "MOVE": "Thumb", "LEFT": "Index finger", "RIGHT": "Middle finger",
                  "SCROLL": "Ring finger"}
@@ -52,7 +56,7 @@ class ControllerSettings(BaseModel):
     acceleration: float = Field(1.0, ge=0.0, le=1.0)  # 1 = fast flicks go further, 0 = none.
     scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
-    scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # Scroll px per pointer point of rotation.
+    scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # 1x = SCROLL_BASE scroll px per pointer point.
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
 
@@ -75,7 +79,7 @@ class ControllerSettings(BaseModel):
             axis_gain_z=self.z_speed,
             scroll_axis_x=self.scroll_axis_x,
             scroll_axis_y=self.scroll_axis_y,
-            scroll_scale=self.scroll_distance,
+            scroll_scale=self.scroll_distance * SCROLL_BASE,
         )
 
 

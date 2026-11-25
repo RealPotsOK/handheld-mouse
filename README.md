@@ -58,8 +58,8 @@ The **Settings** section of the page has:
   pointer speed).
 - **Up / down scroll** and **left / right scroll**: which rotation scrolls (default pitch and
   roll), separate from the pointer axes, or Off.
-- **Scroll distance**: how far the page scrolls compared with how far the pointer would move for
-  the same rotation (1× = the same). Pointer speed, the axis speeds and acceleration apply to
+- **Scroll distance**: how far the page scrolls for a rotation. 1× scrolls a tenth of the distance
+  the pointer would move for the same rotation. Pointer speed, the axis speeds and acceleration apply to
   scrolling too.
 - **Arm automatically when the controller connects**: arms once each time the controller is
   plugged in or turned on (and at startup if it is already connected), after the gyro calibrates
