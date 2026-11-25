@@ -220,49 +220,6 @@ def scroll_total(rig, index=1):
     return sum(event[index] for event in kinds(rig, "scroll"))
 
 
-def test_each_tilt_scrolls_one_step_of_a_set_amount():
-    rig = Rig().armed()
-    rig.run(20, buttons=SCROLL, rate=(0, -50, 0))  # Tilt nose up 5 degrees: one step up ...
-    rig.run(20, buttons=SCROLL)  # ... held still (not long enough to repeat): still one step.
-    scrolls = kinds(rig, "scroll")
-    assert scroll_total(rig) == 120 and all(event[2] == 0 for event in scrolls)
-    assert len(scrolls) > 1  # Sent in slices so it looks smooth.
-    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # Level back ...
-    assert scroll_total(rig) == 120
-    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # ... and tilt nose down: one step down.
-    rig.run(20, buttons=SCROLL)
-    assert scroll_total(rig) == 0
-    rig.run(4)
-    assert not kinds(rig, "move") and not kinds(rig, "down")  # No pointer motion, no click.
-
-
-def test_holding_the_tilt_repeats_the_step_and_the_dominant_axis_wins():
-    rig = Rig().armed()
-    rig.run(40, buttons=SCROLL, rate=(20, 60, 0))  # 12 degrees nose down, 4 degrees roll.
-    rig.run(200, buttons=SCROLL)  # Held for 1 s: repeats after 0.45 s, then every 0.15 s.
-    assert all(event[2] == 0 for event in kinds(rig, "scroll"))
-    assert 4 <= -scroll_total(rig) / 120 <= 6.5
-
-
-def test_the_scroll_tilt_sets_how_far_to_tilt_for_a_step():
-    rig = Rig().armed()
-    rig.run(20, buttons=SCROLL, rate=(0, 25, 0))  # 2.5 degrees: under the default 3.
-    rig.run(200, buttons=SCROLL)
-    rig.run(4)
-    assert not kinds(rig, "scroll") and not kinds(rig, "down")
-    rig.run(20, buttons=SCROLL, rate=(0, 35, 0))  # 3.5 degrees: one step down.
-    rig.run(40, buttons=SCROLL)
-    assert scroll_total(rig) == -120
-
-    stiff = Rig(MouseSettings(scroll_step_deg=10.0)).armed()
-    stiff.run(40, buttons=SCROLL, rate=(0, 35, 0))  # 7 degrees: not enough at 10.
-    stiff.run(40, buttons=SCROLL)
-    assert not kinds(stiff, "scroll")
-    stiff.run(20, buttons=SCROLL, rate=(0, 50, 0))  # 12 degrees.
-    stiff.run(40, buttons=SCROLL)
-    assert scroll_total(stiff) == -120
-
-
 def test_no_dead_zone_the_slowest_wrist_motion_moves_the_pointer():
     rig = Rig().armed()
     rig.run(4, buttons=MOVE)
@@ -516,13 +473,12 @@ def test_pointer_and_scroll_speed():
 
     assert travel(2.0) > travel(1.0) * 1.8
 
-    def scrolled(amount):
-        rig = Rig(MouseSettings(scroll_step_px=amount)).armed()
-        rig.run(40, buttons=SCROLL, rate=(0, -50, 0))
-        rig.run(40, buttons=SCROLL)
+    def scrolled(scale):
+        rig = Rig(MouseSettings(scroll_scale=scale)).armed()
+        rig.run(40, buttons=SCROLL, rate=(0, -40, 0))
         return scroll_total(rig)
 
-    assert scrolled(300) == 300 and scrolled(40) == 40
+    assert scrolled(2.0) == pytest.approx(scrolled(1.0) * 2, abs=2)
 
 
 def test_acceleration_can_be_turned_off():
@@ -609,16 +565,56 @@ def test_each_axis_has_its_own_speed():
     assert 500 - twist.sink.x > (500 - plain.sink.x) * 2.5
 
 
+def pointer_travel(rate, frames=40, settings=None):
+    rig = Rig(settings).armed()
+    toggle_on(rig)
+    rig.run(frames, rate=rate)
+    return rig.sink.x - 500, rig.sink.y - 400
+
+
+def test_ring_scrolls_exactly_as_the_pointer_would_move():
+    up = pointer_travel((0, -40, 0))[1]  # Turning up moves the pointer up this far ...
+    rig = Rig().armed()  # (movement can be off: the ring scrolls either way)
+    rig.run(40, buttons=SCROLL, rate=(0, -40, 0))  # ... and scrolls up the same distance.
+    assert up < -20 and scroll_total(rig) == pytest.approx(-up, abs=1)
+    assert not kinds(rig, "move")  # The pointer stays still.
+    total = scroll_total(rig)
+    rig.run(100, buttons=SCROLL)  # Holding still: no more scrolling (no speed, no steps).
+    assert scroll_total(rig) == total
+    rig.run(80, buttons=SCROLL, rate=(0, 40, 0))  # Turning down scrolls down, twice as far.
+    assert scroll_total(rig) == pytest.approx(total - 2 * total, abs=2)
+    rig.run(4)
+    assert not kinds(rig, "down")  # Releasing after scrolling is not a middle-click.
+
+
+def test_fast_turns_scroll_further_like_the_pointer():
+    def scrolled(rate, frames):
+        rig = Rig().armed()
+        rig.run(frames, buttons=SCROLL, rate=(0, rate, 0))
+        return -scroll_total(rig)
+
+    assert scrolled(160, 10) > scrolled(20, 80) * 2.5  # The same 8 degrees, with acceleration.
+    flat = MouseSettings(acceleration=0.0)
+    assert pointer_travel((0, 160, 0), 10, flat)[1] == pytest.approx(pointer_travel((0, 20, 0), 80, flat)[1], abs=2)
+
+
+def test_roll_scrolls_sideways_in_the_pointer_direction_and_both_axes_work_together():
+    right = pointer_travel((40, 0, 0))[0]
+    rig = Rig().armed()
+    rig.run(40, buttons=SCROLL, rate=(40, 0, 0))  # Roll right: scrolls right (negative wheel).
+    assert right > 20 and scroll_total(rig, 2) == pytest.approx(-right, abs=1) and scroll_total(rig) == 0
+    both = Rig().armed()
+    both.run(40, buttons=SCROLL, rate=(40, -40, 0))
+    assert scroll_total(both, 2) < 0 and scroll_total(both) > 0  # Diagonal, like the pointer.
+
+
 def test_the_scroll_axes_can_be_chosen_including_a_twist():
     rig = Rig(MouseSettings(scroll_axis_y="-z", scroll_axis_x="off")).armed()
-    rig.run(20, buttons=SCROLL, rate=(0, 0, 50))  # Twist 5 degrees: reversed Z scrolls up.
-    rig.run(20, buttons=SCROLL)
-    assert scroll_total(rig) == 120
-    rig.run(20, buttons=SCROLL, rate=(0, 0, -50))  # Back ...
-    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # ... then pitch: no longer scrolls.
-    rig.run(20, buttons=SCROLL, rate=(50, 0, 0))  # Roll: left / right scroll is off.
-    rig.run(20, buttons=SCROLL)
-    assert scroll_total(rig) == 120 and scroll_total(rig, 2) == 0
+    rig.run(40, buttons=SCROLL, rate=(0, 0, 40))  # Reversed twist: turning +Z scrolls up.
+    up = scroll_total(rig)
+    assert up > 20
+    rig.run(40, buttons=SCROLL, rate=(40, 40, 0))  # Pitch and roll no longer scroll.
+    assert scroll_total(rig) == up and scroll_total(rig, 2) == 0
 
 
 def test_scroll_axes_are_separate_from_the_pointer_axes():
@@ -626,6 +622,6 @@ def test_scroll_axes_are_separate_from_the_pointer_axes():
     toggle_on(rig)
     rig.run(20, rate=(0, 60, 0))  # Pitch does not move the pointer (pointer up/down is Z) ...
     assert rig.sink.y == 400
-    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))  # ... but still scrolls.
-    rig.run(20, buttons=SCROLL)
-    assert scroll_total(rig) == -120
+    rig.run(20, buttons=SCROLL, rate=(0, 60, 0))  # ... but scrolls down.
+    assert scroll_total(rig) < -20
+

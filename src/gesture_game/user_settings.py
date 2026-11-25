@@ -26,7 +26,7 @@ ROLE_LABELS = {
     "toggle_move": "Toggle pointer movement",
     "left_click": "Left click (hold to drag, double-click)",
     "right_click": "Right click (hold to drag)",
-    "scroll": "Scroll: hold and tilt for a step · tap for middle click",
+    "scroll": "Scroll: hold and rotate (follows the controller) · tap for middle click",
     "escape_back": "Escape on tap · Back when held",
     "middle_click": "Middle click",
     "escape": "Escape",
@@ -52,8 +52,7 @@ class ControllerSettings(BaseModel):
     acceleration: float = Field(1.0, ge=0.0, le=1.0)  # 1 = fast flicks go further, 0 = none.
     scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
-    scroll_amount: int = Field(120, ge=10, le=2000)   # Pixels per scroll step (one tilt).
-    scroll_tilt: float = Field(3.0, ge=1.0, le=20.0)  # Degrees of ring tilt for one step.
+    scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # Scroll px per pointer point of rotation.
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
 
@@ -76,8 +75,7 @@ class ControllerSettings(BaseModel):
             axis_gain_z=self.z_speed,
             scroll_axis_x=self.scroll_axis_x,
             scroll_axis_y=self.scroll_axis_y,
-            scroll_step_px=self.scroll_amount,
-            scroll_step_deg=self.scroll_tilt,
+            scroll_scale=self.scroll_distance,
         )
 
 

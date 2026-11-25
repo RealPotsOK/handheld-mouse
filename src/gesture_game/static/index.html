@@ -142,17 +142,14 @@
       <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed.</span></div>
 
     <h3>Scrolling</h3>
-    <p class="muted small" style="margin:0 0 6px">Hold the scroll button (the ring by default) and rotate. Each tilt past the scroll tilt scrolls one step; level back to tilt again, or keep holding the tilt to repeat. The X / Y / Z bars above show which axis you're rotating.</p>
+    <p class="muted small" style="margin:0 0 6px">Hold the scroll button (the ring by default) and rotate: the page scrolls exactly the way the pointer would move. Turn up and it scrolls up, turn down and it scrolls down, stop and it stops. Pointer speed, the axis speeds and acceleration apply too. The pointer stays still while you scroll.</p>
     <div class="field"><label for="scroll_axis_y">Up / down scroll</label><select id="scroll_axis_y"></select>
-      <span class="hint muted small">The rotation that scrolls down (the reversed option scrolls up), or Off.</span></div>
+      <span class="hint muted small">The rotation that scrolls the page down, or Off. Pick the reversed option if it scrolls the wrong way.</span></div>
     <div class="field"><label for="scroll_axis_x">Left / right scroll</label><select id="scroll_axis_x"></select>
       <span class="hint muted small">The rotation that scrolls right, or Off.</span></div>
-    <div class="field"><label for="scroll_amount">Scroll amount</label>
-      <div class="slider"><input type="range" id="scroll_amount" min="10" max="1000" step="10"><output id="scroll_amount_out"></output></div>
-      <span class="hint muted small">Pixels per scroll step.</span></div>
-    <div class="field"><label for="scroll_tilt">Scroll tilt</label>
-      <div class="slider"><input type="range" id="scroll_tilt" min="1" max="20" step="0.5"><output id="scroll_tilt_out"></output></div>
-      <span class="hint muted small">How far to tilt (from where you pressed the ring) before a step scrolls. Lower is more sensitive.</span></div>
+    <div class="field"><label for="scroll_distance">Scroll distance</label>
+      <div class="slider"><input type="range" id="scroll_distance" min="0.1" max="5" step="0.1"><output id="scroll_distance_out"></output></div>
+      <span class="hint muted small">How far the page scrolls compared with how far the pointer would move for the same rotation. 1× = the same.</span></div>
 
     <h3>Buttons</h3>
     <div id="button-fields"></div>
@@ -174,11 +171,9 @@
   const $ = (id) => document.getElementById(id);
   const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
   const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x"];
-  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_amount", "scroll_tilt"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance"];
   const FORMAT = {
     acceleration: (v) => Math.round(v * 100) + "%",
-    scroll_amount: (v) => v + " px",
-    scroll_tilt: (v) => v.toFixed(1) + "°",
   };
   let actionError = null;
   let info = null;        // GET /api/settings: settings, defaults, labels.

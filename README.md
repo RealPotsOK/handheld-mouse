@@ -36,7 +36,7 @@ The table below is the default. The **Settings** section of the page changes it;
 | Index finger, LEFT | Left button. Hold and move the wrist to drag. Press twice quickly to double-click. |
 | Middle finger, RIGHT | Right button. Hold to right-drag. |
 | Quick, still ring tap, SCROLL | Middle-click |
-| Ring held + tilt | Scroll one step (a set amount) once the tilt from where you pressed reaches the scroll tilt (3° by default). Level back and tilt again for the next step; keep holding the tilt to repeat it. The pointer stays still while the ring is held. In an open context menu each tilt steps the highlight, and index then activates it. |
+| Ring held + rotate | Scrolls exactly the way the pointer would move: turn up and it scrolls up, turn down and it scrolls down, stop and it stops. The pointer stays still while the ring is held. In an open context menu each tilt steps the highlight, and index then activates it. |
 | Top tap | Escape |
 | Top held 0.7–2.5 s, then released | Back (mouse back button; Cmd+[ in Safari and Finder) |
 
@@ -57,14 +57,10 @@ The **Settings** section of the page has:
   degree when slow up to 22 when fast at 100%, the default; a constant 12 at 0%, all times the
   pointer speed).
 - **Up / down scroll** and **left / right scroll**: which rotation scrolls (default pitch and
-  roll), separate from the pointer axes, or Off. The tilt is measured by the gyro since you
-  pressed the ring, so any axis works, including twist.
-- **Scroll amount**: pixels per scroll step (default 120).
-- **Scroll tilt**: how far to tilt the ring from where you pressed it before a step scrolls
-  (default 3°, 1–20°). The next step needs it back within 60% of that angle.
-- **Buttons**: an action for each of the five buttons: toggle pointer movement, left click, right
-  click, scroll (hold and tilt, tap for middle click), Escape / Back, middle click, Escape, Back,
-  or nothing.
+  roll), separate from the pointer axes, or Off.
+- **Scroll distance**: how far the page scrolls compared with how far the pointer would move for
+  the same rotation (1× = the same). Pointer speed, the axis speeds and acceleration apply to
+  scrolling too.
 - **Arm automatically when the controller connects**: arms once each time the controller is
   plugged in or turned on (and at startup if it is already connected), after the gyro calibrates
   and with no button held. Movement still starts off. If you select **Disarm**, it stays disarmed
