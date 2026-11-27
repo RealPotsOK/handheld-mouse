@@ -9,8 +9,9 @@ The camera tracking, gaze calibration, full Control Center and Forward Run Lab l
 
 > **No program needed:** the [mouse firmware](button-handler/firmware/XIAO_ESP32S3_Mouse/README.md)
 > makes the controller a real USB / Bluetooth mouse with the same settings, stored on the controller
-> and changed from `button-handler/web/mouse-settings.html` in Chrome. The rest of this README is
-> the Mac app, which needs the `XIAO_ESP32S3_Controller` firmware instead.
+> and changed from `button-handler/web/mouse-settings.html` in Chrome. It uses the original grip's
+> fixed wiring. The rest of this README is the Mac app, which needs the `XIAO_ESP32S3_Controller`
+> firmware instead and works with any grip's wiring.
 
 ## Run it
 
@@ -51,6 +52,15 @@ Arm it again from the page when the controller is back, or turn on auto-arm.
 ## Settings
 
 The **Settings** section of the page has:
+
+- **Wiring**: which pin each button is on, for any grip. Every usable pin (D0–D3, D6–D10) lights
+  up on the page while held. Select **Detect** next to a button and press it to assign its pin, or
+  pick one; set buttons your grip doesn't have to "Not connected". Pins not assigned to a button
+  are ignored (they do not block arming).
+- **Sensor orientation**: how the motion sensor is mounted. **Detect orientation** asks you to hold
+  the controller normally (finds up) and then roll it right (finds forward); or pick the sensor axes
+  yourself. Everything else (pointer and scroll axes, follow gravity, the X / Y / Z bars) is then in
+  the controller's own terms: X roll, Y pitch, Z twist.
 
 - **Pointer axes**: which rotation moves the pointer left / right and up / down, plus an optional
   extra rotation for left / right (twist by default). Live X / Y / Z bars show which axis your
@@ -107,12 +117,13 @@ streams input frames at 200 Hz over USB serial and Bluetooth LE at the same time
 | --- | --- |
 | GY-521 VCC / GND / AD0 | 3V3 / GND / GND |
 | GY-521 SDA / SCL | D4 / D5 |
-| Top (GAZE bit) / thumb (MOVE) | D10 / D9, other leg to GND |
-| Index (LEFT) / middle (RIGHT) / ring (SCROLL) | D0 / D8 / D7, other leg to GND |
+| Buttons | Any of D0, D1, D2, D3, D6, D7, D8, D9, D10, other leg to GND. Assign them on the page (Settings > Wiring). Default (the original grip): top D10, thumb D9, index D0, middle D8, ring D7. |
 | 3.7 V LiPo battery (optional) | BAT+ / BAT− pads under the board; charges over USB |
 | Antenna | Plug the included U.FL antenna into the board; Bluetooth is unreliable without it |
 
-Flash it:
+Flash it. In Arduino IDE: board **XIAO_ESP32S3**, **Tools > USB Mode: Hardware CDC and JTAG**,
+**USB CDC On Boot: Enabled** (the sketch stops with a message if USB Mode is USB-OTG, which is for
+the mouse firmware). Or from the terminal:
 
 ```bash
 arduino-cli compile --fqbn esp32:esp32:XIAO_ESP32S3 --upload -p /dev/cu.usbmodem213401 button-handler/firmware/XIAO_ESP32S3_Controller
