@@ -67,14 +67,14 @@ def test_page_saves_settings_and_they_load_at_the_next_start(tmp_path):
         reply = client.get("/api/settings").json()
         assert reply["settings"] == reply["defaults"]
         assert set(reply["labels"]["roles"]) >= {"toggle_move", "none"}
-        new = {**reply["settings"], "axis_y": "-y", "scroll_distance": 2.5, "acceleration": 0.25, "scroll_axis_y": "-z", "follow_gravity": False, "orient_forward": "+y", "orient_up": "-x",
+        new = {**reply["settings"], "axis_y": "-y", "scroll_distance": 2.5, "acceleration": 0.25, "scroll_axis_y": "-z", "follow_gravity_y": False, "follow_gravity_x": True, "orient_forward": "+y", "orient_up": "-x",
                "pins": {**reply["settings"]["pins"], "MOVE": "D2", "SCROLL": "none"}, "auto_arm": True,
                "buttons": {**reply["settings"]["buttons"], "GAZE": "toggle_move", "MOVE": "none"}}
         assert client.put("/api/settings", json=new).status_code == 200
         mouse = client.get("/api/state").json()["mouse"]
         assert mouse["auto_arm"] is True and mouse["buttons"]["GAZE"] == "toggle_move"
         assert mouse["settings"]["axis_y"] == "-y" and mouse["settings"]["scroll_scale"] == pytest.approx(0.05)
-        assert mouse["settings"]["acceleration"] == 0.25 and mouse["settings"]["follow_gravity"] is False
+        assert mouse["settings"]["acceleration"] == 0.25 and mouse["settings"]["follow_gravity_axes"] == [True, False, True]
         assert mouse["settings"]["scroll_axis_y"] == "-z" and mouse["settings"]["orient_up"] == "-x"
         assert mouse["settings"]["pins"]["MOVE"] == "D2"
         assert client.put("/api/settings", json={**new, "axis_x": "sideways"}).status_code == 422
@@ -92,3 +92,9 @@ def test_environment_sets_the_defaults_and_only_a_local_page_can_save(tmp_path):
         reply = client.get("/api/settings").json()
         assert reply["defaults"]["axis_x"] == "-y" and reply["defaults"]["pointer_speed"] == 2.0
         assert client.put("/api/settings", json=reply["settings"]).status_code == 403
+
+
+def test_the_old_single_follow_gravity_switch_still_loads():
+    assert ControllerSettings(follow_gravity=False).mouse_settings().follow_gravity_axes == (False, False, False)
+    assert ControllerSettings(follow_gravity=True).mouse_settings().follow_gravity_axes == (False, True, True)
+    assert ControllerSettings().mouse_settings().follow_gravity_axes == (False, True, True)

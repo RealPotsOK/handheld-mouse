@@ -805,3 +805,43 @@ def test_follow_gravity_works_with_a_rotated_sensor():
 def test_forward_and_up_must_be_different_axes():
     with pytest.raises(ValueError):
         Rig(MouseSettings(orient_forward="+x", orient_up="-x"))
+
+
+def pitched_up(degrees, settings):
+    """Armed held normally, then nose up (movement off, so the pitch moves nothing)."""
+    rig = Rig(settings).armed()
+    rig.run(100, rate=(0, -degrees / 0.5, 0))  # +Y is nose down; over 0.5 s.
+    rig.run(20)
+    toggle_on(rig)
+    return rig
+
+
+def follow(x, y, z):
+    return MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity_axes=(x, y, z))
+
+
+def test_x_follows_gravity_only_when_chosen():
+    level = pointer_travel((40, 0, 0), settings=follow(True, True, True))[0]  # Held normally.
+    rig = pitched_up(60, follow(False, True, True))  # The default: X is the controller's own roll.
+    rig.run(40, rate=(40, 0, 0))
+    assert rig.sink.x - 500 == pytest.approx(level, abs=2)
+    rig = pitched_up(60, follow(True, True, True))  # Nose up 60°: half the roll is level roll ...
+    rig.run(40, rate=(40, 0, 0))
+    assert rig.sink.x - 500 == pytest.approx(level * 0.5, abs=2)
+    rig = pitched_up(60, follow(True, True, True))  # ... and twist turns about level forward too.
+    rig.run(40, rate=(0, 0, -40))
+    assert rig.sink.x - 500 == pytest.approx(level * 0.866, abs=2)
+
+
+def test_each_axis_follows_gravity_on_its_own():
+    upright = pointer_travel((0, 0, 40), settings=follow(False, True, True))[1]
+    assert upright == 0  # Held normally, twist does not move up / down.
+    only_z = rolled(90, follow(False, False, True))  # Y unchecked: up / down is plain pitch,
+    only_z.run(40, rate=(0, 0, 40))                   # so a rolled twist does not move it.
+    assert only_z.sink.y == 400
+    only_y = rolled(90, follow(False, True, False))
+    only_y.run(40, rate=(0, 0, 40))  # Y checked: rolled 90°, twist is the up / down turn.
+    assert abs(only_y.sink.y - 400) > 20
+    off = rolled(90, MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False))
+    off.run(40, rate=(0, 0, 40))  # The master switch off: no axis follows gravity.
+    assert off.sink.y == 400

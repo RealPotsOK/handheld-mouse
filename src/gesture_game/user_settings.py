@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
@@ -69,7 +69,10 @@ class ControllerSettings(BaseModel):
     y_speed: float = Field(1.0, ge=0.1, le=5.0)
     z_speed: float = Field(1.0, ge=0.1, le=5.0)
     acceleration: float = Field(1.0, ge=0.0, le=1.0)  # 1 = fast flicks go further, 0 = none.
-    follow_gravity: bool = True  # Rolled: pitch and twist blend so up / down stays world up / down.
+    # Follow gravity, per axis: turning is measured about level, world-fixed directions instead.
+    follow_gravity_x: bool = False
+    follow_gravity_y: bool = True
+    follow_gravity_z: bool = True
     scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
     scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # 1x = SCROLL_BASE scroll px per pointer point.
@@ -86,6 +89,17 @@ class ControllerSettings(BaseModel):
     @classmethod
     def _every_pin(cls, value: dict[str, str]) -> dict[str, str]:
         return {**DEFAULT_PINS, **value}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_follow_gravity_switch(cls, data: Any) -> Any:
+        # Saved before follow gravity was per axis: one switch for pitch (Y) and twist (Z).
+        if isinstance(data, dict) and "follow_gravity" in data:
+            data = dict(data)
+            old = bool(data.pop("follow_gravity"))
+            data.setdefault("follow_gravity_y", old)
+            data.setdefault("follow_gravity_z", old)
+        return data
 
     @model_validator(mode="after")
     def _orientation_is_possible(self) -> ControllerSettings:
@@ -105,7 +119,7 @@ class ControllerSettings(BaseModel):
             gain_fast=MouseSettings.gain_fast * self.pointer_speed,
             gain_flat=MouseSettings.gain_flat * self.pointer_speed,
             acceleration=self.acceleration,
-            follow_gravity=self.follow_gravity,
+            follow_gravity_axes=(self.follow_gravity_x, self.follow_gravity_y, self.follow_gravity_z),
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,

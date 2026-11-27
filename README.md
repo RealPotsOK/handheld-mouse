@@ -65,12 +65,16 @@ The **Settings** section of the page has:
 - **Pointer axes**: which rotation moves the pointer left / right and up / down, plus an optional
   extra rotation for left / right (twist by default). Live X / Y / Z bars show which axis your
   movement uses; pick a reversed option if the pointer goes the wrong way.
-- **Follow gravity when the controller is rolled** (on by default): GestureGame tracks which way is
-  down (accelerometer, steadied by the gyro), so up / down stays world up / down however you roll
-  the controller. Held normally, pitch (Y) moves the pointer up and down; rolled 90° to the side,
-  twist (Z) does; in between it is pitch × cos(roll) + twist × sin(roll). Twist (wherever it is
-  used) gets the opposite mix. Scrolling follows it too. "Held normally" is Z up; the page shows
-  the current roll (0° = held normally).
+- **Follow gravity**, per axis (**All**, or any of **X roll**, **Y pitch**, **Z twist**; Y and Z by
+  default): GestureGame tracks which way is down (accelerometer, steadied by the gyro). A checked
+  axis measures turning about a level, world-fixed direction instead of the controller's own axis:
+  X about forward made level, Y about left made level, Z about straight up. Held normally nothing
+  changes. With Y and Z checked, up / down stays world up / down however you roll it: rolled 90° to
+  the side, twist moves the pointer up and down instead of pitch. With X and Z checked, the same
+  happens between roll and twist when the nose points up or down. An unchecked axis is the
+  controller's own, whatever its pose (good lying down). Within about 12° of the nose pointing
+  straight up or down every axis is the controller's own. Scrolling follows it too. "Held normally"
+  is Z up; the page shows the current roll (0° = held normally).
 - **Pointer speed** and **X / Y / Z axis speed** (each sensor axis on top of the pointer speed, so
   one rotation can be faster than another), 0.1× to 5×. There is no dead zone: the slowest
   rotation moves the pointer.

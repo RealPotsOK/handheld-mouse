@@ -97,8 +97,8 @@ class MouseSettings:
     orient_forward: str = "+x"    # Sensor axis pointing forward (the roll axis) ...
     orient_up: str = "+z"         # ... and up, when the controller is held normally. The rest of
                                   # the code works in controller axes: X roll, Y pitch, Z twist.
-    follow_gravity: bool = True   # Rolled: pitch (Y) and twist (Z) blend by the roll angle, so up /
-                                  # down stays world up / down (see _world_rate).
+    follow_gravity: bool = True   # Master switch for follow_gravity_axes (see _world_rate).
+    follow_gravity_axes: tuple[bool, bool, bool] = (False, True, True)  # X roll, Y pitch, Z twist.
     gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
@@ -111,6 +111,10 @@ class MouseSettings:
 
     def gesture_timing(self) -> GestureTiming:
         return GestureTiming(back_s=self.back_s, back_cancel_s=self.back_cancel_s, ring_tap_s=self.ring_tap_s)
+
+
+def _cross(a, b) -> list[float]:
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
 
 def orientation(forward: str, up: str) -> list[tuple[int, float]]:
@@ -579,24 +583,30 @@ class MouseController:
         self._gravity = [value / norm for value in g]
 
     def _world_rate(self, axis: tuple[int, float], rates) -> float:
-        """Rotation rate for a signed axis setting, following gravity for pitch (Y) and twist (Z).
+        """Rotation rate for a signed axis setting, following gravity on the axes chosen.
 
-        Rolling the controller (about X) by an angle r swaps the jobs of Y and Z. With
-        follow_gravity, pitch means pitch * cos(r) + twist * sin(r) — 100 % pitch held normally,
-        100 % twist rolled 90° — and twist the opposite blend, twist * cos(r) - pitch * sin(r).
-        So up / down stays world up / down however the controller is rolled. Roll is unchanged.
+        An axis that follows gravity measures turning about a level, world-fixed direction instead
+        of the controller's own axis: X about forward made level, Y about left made level, Z about
+        straight up. Held normally (level, upright) nothing changes. Rolled 90°, Y and Z swap jobs:
+        pitch then turns sideways in the world and twist turns up / down, so up / down stays world
+        up / down. Nose up 90°, X and Z swap the same way. In between, a mix.
         """
         index, sign = axis
         g = self._gravity
-        if not self.settings.follow_gravity or index == 0 or g is None:
+        settings = self.settings
+        if not (settings.follow_gravity and settings.follow_gravity_axes[index]) or g is None:
             return sign * rates[index]
         size = math.hypot(g[1], g[2])
         if size < 0.2:
-            return sign * rates[index]  # Pointing straight up or down: roll is undefined.
-        cos_r, sin_r = self._upright * g[2] / size, self._upright * g[1] / size
-        if index == 1:
-            return sign * (rates[1] * cos_r - rates[2] * sin_r)
-        return sign * (rates[2] * cos_r + rates[1] * sin_r)
+            return sign * rates[index]  # Pointing straight up or down: level forward is undefined.
+        up = [self._upright * value for value in g]
+        if index == 2:
+            direction = up
+        else:
+            # Forward made level: the controller's X with its up / down part taken out.
+            forward = [(1 - up[0] * up[0]) / size, -up[0] * up[1] / size, -up[0] * up[2] / size]
+            direction = forward if index == 0 else _cross(up, forward)
+        return sign * sum(rate * value for rate, value in zip(rates, direction, strict=True))
 
     def roll_deg(self) -> float | None:
         """How far the controller is rolled from upright (Z up), in degrees; + is rolled right."""

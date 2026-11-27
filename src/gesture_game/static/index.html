@@ -81,6 +81,8 @@
   .axes .hot { font-weight: 700; color: var(--on); }
   .check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
   .check input { margin-top: 4px; width: 16px; height: 16px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .checks label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
   @media (max-width: 560px) { .field { grid-template-columns: 1fr; } .field .hint { grid-column: 1; } }
 </style>
 </head>
@@ -151,9 +153,13 @@
     <div class="field"><label for="axis_y">Up / down</label><select id="axis_y"></select></div>
     <div class="field"><label for="axis_yaw">Also left / right</label><select id="axis_yaw"></select>
       <span class="hint muted small">An extra rotation added to left / right, or Off.</span></div>
-    <label class="check"><input type="checkbox" id="follow_gravity">
-      <span>Follow gravity when the controller is rolled<br>
-      <span class="muted small">Up / down stays up / down however you roll it: held normally, pitch (Y) moves it; rolled 90° to the side, twist (Z) does; in between, a mix. Twist works the opposite way round. Applies to scrolling too.</span></span></label>
+    <div class="field"><label>Follow gravity</label>
+      <div class="checks">
+        <label><input type="checkbox" id="follow_all"> All</label>
+        <label><input type="checkbox" id="follow_gravity_x"> X roll</label>
+        <label><input type="checkbox" id="follow_gravity_y"> Y pitch</label>
+        <label><input type="checkbox" id="follow_gravity_z"> Z twist</label></div>
+      <span class="hint muted small">A checked axis turns about a level, world-fixed direction instead of the controller's own axis: X about forward made level, Y about left made level, Z about straight up. With Y and Z checked, up / down stays up / down however you roll it (rolled 90°, twist moves it up / down instead of pitch). With X and Z checked, nose up 90°, twist and roll swap the same way. Unchecked: the controller's own axis, whatever its pose. Applies to scrolling too.</span></div>
 
     <h3>Speed</h3>
     <div class="field"><label for="pointer_speed">Pointer speed</label>
@@ -476,7 +482,7 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity, #button-fields select, #pin-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity_x, #follow_gravity_y, #follow_gravity_z, #button-fields select, #pin-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
@@ -486,8 +492,17 @@
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
     for (const bit of BUTTON_ORDER) $("pin_" + bit).value = s.pins[bit];
     $("auto_arm").checked = s.auto_arm;
-    $("follow_gravity").checked = s.follow_gravity;
+    for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = s["follow_gravity_" + axis];
+    syncFollowAll();
     updateOutputs();
+  }
+
+  const FOLLOW_AXES = ["x", "y", "z"];
+
+  function syncFollowAll() {  // "All" is checked, unchecked or in between from the three axes.
+    const on = FOLLOW_AXES.filter((axis) => $("follow_gravity_" + axis).checked).length;
+    $("follow_all").checked = on === 3;
+    $("follow_all").indeterminate = on > 0 && on < 3;
   }
 
   function readForm() {
@@ -497,7 +512,7 @@
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
       pins: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("pin_" + bit).value])),
       auto_arm: $("auto_arm").checked,
-      follow_gravity: $("follow_gravity").checked,
+      ...Object.fromEntries(FOLLOW_AXES.map((axis) => ["follow_gravity_" + axis, $("follow_gravity_" + axis).checked])),
     };
   }
 
@@ -515,6 +530,7 @@
   }
 
   function changed() {
+    syncFollowAll();
     updateOutputs();
     dirty = canonical(readForm()) !== canonical(info.settings);
     const clash = $("orient_forward").value[1] === $("orient_up").value[1];
@@ -588,6 +604,10 @@
 
   $("wizard-go").onclick = wizardGo;
   $("wizard-cancel").onclick = cancelWizard;
+  $("follow_all").addEventListener("input", () => {
+    for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = $("follow_all").checked;
+    changed();
+  });
   // Poll 5 times a second, or 20 while waiting for a button press or capturing the orientation,
   // so a quick tap is not missed.
   async function poll() {
