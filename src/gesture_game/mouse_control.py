@@ -95,10 +95,10 @@ class MouseSettings:
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
     pins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PINS))  # Button -> pin.
     orient_forward: str = "+x"    # Sensor axis pointing forward (the roll axis) ...
-    orient_up: str = "+z"         # ... and up, when the controller is held normally. The rest of
-                                  # the code works in controller axes: X roll, Y pitch, Z twist.
+    orient_up: str = "+z"         # ... and up, when the controller is held normally. Only follow
+                                  # gravity uses these: every axis setting is a raw sensor axis.
     follow_gravity: bool = True   # Master switch for follow_gravity_axes (see _world_rate).
-    follow_gravity_axes: tuple[bool, bool, bool] = (False, True, True)  # X roll, Y pitch, Z twist.
+    follow_gravity_axes: tuple[bool, bool, bool] = (False, True, True)  # Roll, pitch, twist.
     gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
@@ -262,30 +262,31 @@ class MouseController:
             self._reset_motion()
 
     def _apply_wiring(self) -> None:
-        """Pins to buttons and sensor axes to controller axes, from the settings."""
+        """Pins to buttons, and which sensor axes are forward / left / up (for follow gravity)."""
         self._pin_bits = {
             name: pin_bit(pin) for name, pin in self.settings.pins.items() if pin in PIN_NAMES
         }
         self._orient = orientation(self.settings.orient_forward, self.settings.orient_up)
 
     def _wired(self, frame: ControllerFrame) -> ControllerFrame:
-        """The frame in controller terms: buttons from their pins, axes as forward / left / up."""
+        """The frame with its buttons read from their pins. Angles and accel stay raw sensor axes."""
         mask = frame.pin_mask
         buttons = 0
         for name, bit in BUTTON_BITS.items():
             if mask & self._pin_bits.get(name, 0):
                 buttons |= bit
-        return replace(
-            frame,
-            buttons=buttons,
-            angle_mdeg=tuple(sign * frame.angle_mdeg[index] for index, sign in self._orient),
-            accel_mg=tuple(int(sign * frame.accel_mg[index]) for index, sign in self._orient),
-        )
+        return replace(frame, buttons=buttons)
 
-    def _oriented_rates(self, rates):
-        if rates is None:
-            return None
-        return tuple(sign * rates[index] for index, sign in self._orient)
+    def _to_controller(self, vector) -> list[float]:
+        """Sensor axes -> forward / left / up."""
+        return [sign * vector[index] for index, sign in self._orient]
+
+    def _to_sensor(self, vector) -> list[float]:
+        """Forward / left / up -> sensor axes."""
+        out = [0.0, 0.0, 0.0]
+        for value, (index, sign) in zip(vector, self._orient, strict=True):
+            out[index] = sign * value
+        return out
 
     def _apply_axes(self) -> None:
         self._axis_x = parse_axis(self.settings.axis_x)
@@ -356,7 +357,6 @@ class MouseController:
     ) -> None:
         with self._lock:
             frame = self._wired(frame)
-            rates = self._oriented_rates(rates)
             self._last_rates = rates
             previous_us = self._previous_device_us
             self._previous_device_us = frame.device_us
@@ -583,35 +583,43 @@ class MouseController:
         self._gravity = [value / norm for value in g]
 
     def _world_rate(self, axis: tuple[int, float], rates) -> float:
-        """Rotation rate for a signed axis setting, following gravity on the axes chosen.
-
-        An axis that follows gravity measures turning about a level, world-fixed direction instead
-        of the controller's own axis: X about forward made level, Y about left made level, Z about
-        straight up. Held normally (level, upright) nothing changes. Rolled 90°, Y and Z swap jobs:
-        pitch then turns sideways in the world and twist turns up / down, so up / down stays world
-        up / down. Nose up 90°, X and Z swap the same way. In between, a mix.
-        """
+        """Rotation rate (raw sensor axes) for a signed axis setting, following gravity if chosen."""
         index, sign = axis
-        g = self._gravity
         settings = self.settings
-        if not (settings.follow_gravity and settings.follow_gravity_axes[index]) or g is None:
+        if not (settings.follow_gravity and any(settings.follow_gravity_axes)) or self._gravity is None:
             return sign * rates[index]
-        size = math.hypot(g[1], g[2])
+        return sign * self._followed(rates)[index]
+
+    def _followed(self, rates) -> list[float]:
+        """Rates (sensor axes) with the chosen roll / pitch / twist following gravity.
+
+        The orientation says which sensor axes are forward (roll), left (pitch) and up (twist).
+        A role that follows gravity measures turning about a level, world-fixed direction instead
+        of the controller's own axis: roll about forward made level, pitch about left made level,
+        twist about straight up. Held normally (level, upright) nothing changes. Rolled 90°, pitch
+        and twist swap jobs: pitch then turns sideways in the world and twist turns up / down, so up
+        / down stays world up / down. Nose up 90°, roll and twist swap the same way. The result goes
+        back to sensor axes, so the axis settings stay raw sensor axes either way.
+        """
+        own = self._to_controller(rates)
+        up = [self._upright * value for value in self._to_controller(self._gravity)]
+        size = math.hypot(up[1], up[2])
         if size < 0.2:
-            return sign * rates[index]  # Pointing straight up or down: level forward is undefined.
-        up = [self._upright * value for value in g]
-        if index == 2:
-            direction = up
-        else:
-            # Forward made level: the controller's X with its up / down part taken out.
-            forward = [(1 - up[0] * up[0]) / size, -up[0] * up[1] / size, -up[0] * up[2] / size]
-            direction = forward if index == 0 else _cross(up, forward)
-        return sign * sum(rate * value for rate, value in zip(rates, direction, strict=True))
+            return list(rates)  # Pointing straight up or down: level forward is undefined.
+        forward = [(1 - up[0] * up[0]) / size, -up[0] * up[1] / size, -up[0] * up[2] / size]
+        directions = (forward, _cross(up, forward), up)
+        followed = [
+            sum(rate * value for rate, value in zip(own, direction, strict=True)) if chosen else own[role]
+            for role, (chosen, direction) in enumerate(zip(self.settings.follow_gravity_axes, directions, strict=True))
+        ]
+        return self._to_sensor(followed)
 
     def roll_deg(self) -> float | None:
-        """How far the controller is rolled from upright (Z up), in degrees; + is rolled right."""
-        g = self._gravity
-        if g is None or math.hypot(g[1], g[2]) < 0.2:
+        """How far the controller is rolled from upright, in degrees; + is rolled right."""
+        if self._gravity is None:
+            return None
+        g = self._to_controller(self._gravity)
+        if math.hypot(g[1], g[2]) < 0.2:
             return None
         return math.degrees(math.atan2(self._upright * g[1], self._upright * g[2]))
 

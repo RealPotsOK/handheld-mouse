@@ -778,27 +778,28 @@ def mounted(forward, up, sensor_up, settings=None):
     return rig.armed()
 
 
-def test_a_rotated_sensor_is_mapped_back_to_roll_pitch_and_twist():
-    plain = pointer_travel((40, 0, 0), settings=FLAT)[0]  # Normal mounting: roll right moves right.
-    # Sensor turned so its +Y points forward and its -X points up. Left = up x forward = -Z.
+def test_axis_settings_are_raw_sensor_axes_whatever_the_orientation():
+    plain = pointer_travel((0, 40, 0), settings=MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False))
+    # Sensor turned so its +Y points forward and its -X points up: the axes stay the sensor's own.
     rig = mounted("+y", "-x", (-1, 0, 0))
     toggle_on(rig)
-    rig.run(40, rate=(0, 40, 0))  # Rolling right turns about the sensor's Y ...
-    assert rig.sink.x - 500 == pytest.approx(plain, abs=2) and rig.sink.y == 400  # ... moves right.
-    rig.run(40, rate=(0, 0, -40))  # Pitching nose-down turns about the sensor's -Z: moves down.
-    assert rig.sink.y - 400 == pytest.approx(plain, abs=2)
-    assert rig.mouse.snapshot()["rates"] == [0.0, 40.0, 0.0]  # Controller axes: pitch.
+    rig.run(40, rate=(0, 40, 0))  # Turning about the sensor's +Y is still axis_y (+y): down.
+    assert rig.sink.y - 400 == pytest.approx(plain[1], abs=2) and rig.sink.x == 500
+    assert rig.mouse.snapshot()["rates"] == [0.0, 40.0, 0.0]  # Raw sensor rates for the bars.
 
 
 def test_follow_gravity_works_with_a_rotated_sensor():
-    settings = MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=True)
+    # Sensor +Y forward (roll), -X up (twist), so left (pitch) = up x forward = -Z.
+    settings = MouseSettings(acceleration=0.0, axis_x="+y", axis_y="-z", axis_yaw="off", follow_gravity=True)
     rig = mounted("+y", "-x", (-1, 0, 0), settings)
     assert rig.mouse.roll_deg() == pytest.approx(0, abs=2)  # Held normally: not rolled.
     rig.run(100, rate=(0, 180, 0))  # Roll right 90 degrees (about the sensor's Y).
     rig.run(20)
     assert rig.mouse.roll_deg() == pytest.approx(90, abs=3)
     toggle_on(rig)
-    rig.run(40, rate=(40, 0, 0))  # Controller twist is the sensor's -X: now it moves up / down.
+    rig.run(40, rate=(0, 0, -40))  # Pitch (sensor -Z) is sideways in the world now: no up / down.
+    assert abs(rig.sink.y - 400) <= 1
+    rig.run(40, rate=(-40, 0, 0))  # Twist (sensor -X) is the up / down turn now.
     assert abs(rig.sink.y - 400) > 20
 
 

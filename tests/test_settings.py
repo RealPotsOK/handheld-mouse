@@ -67,7 +67,7 @@ def test_page_saves_settings_and_they_load_at_the_next_start(tmp_path):
         reply = client.get("/api/settings").json()
         assert reply["settings"] == reply["defaults"]
         assert set(reply["labels"]["roles"]) >= {"toggle_move", "none"}
-        new = {**reply["settings"], "axis_y": "-y", "scroll_distance": 2.5, "acceleration": 0.25, "scroll_axis_y": "-z", "follow_gravity_y": False, "follow_gravity_x": True, "orient_forward": "+y", "orient_up": "-x",
+        new = {**reply["settings"], "axis_y": "-y", "scroll_distance": 2.5, "acceleration": 0.25, "scroll_axis_y": "-z", "follow_gravity_pitch": False, "follow_gravity_roll": True, "orient_forward": "+y", "orient_up": "-x",
                "pins": {**reply["settings"]["pins"], "MOVE": "D2", "SCROLL": "none"}, "auto_arm": True,
                "buttons": {**reply["settings"]["buttons"], "GAZE": "toggle_move", "MOVE": "none"}}
         assert client.put("/api/settings", json=new).status_code == 200

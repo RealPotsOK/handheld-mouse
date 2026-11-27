@@ -93,7 +93,7 @@
   .dot.down { background: var(--on); }
   .pinrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .pinrow select { flex: 1 1 180px; }
-  .axes { display: grid; grid-template-columns: 24px 1fr 64px; gap: 6px 10px; align-items: center;
+  .axes { display: grid; grid-template-columns: 72px 1fr 64px; gap: 6px 10px; align-items: center;
           max-width: 420px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
   .axes .track { height: 8px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
   .axes .fill { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--bar); }
@@ -161,7 +161,7 @@
     <div id="pin-fields"></div>
     </details>
     <details class="group" data-key="sensor-orientation"><summary>Sensor orientation<span class="dirty-dot" hidden></span></summary>
-    <p class="muted small" style="margin:0 0 6px">How the motion sensor sits in the grip, so roll, pitch and twist mean what they should. Use Detect orientation for a guided setup.</p>
+    <p class="muted small" style="margin:0 0 6px">Which sensor axis points forward and which points up when you hold it normally. Only Follow gravity uses this, to know what roll, pitch and twist are; every other axis setting is a raw sensor axis. Use Detect orientation for a guided setup.</p>
     <div class="field"><label for="orient_forward">Forward (roll axis)</label><select id="orient_forward"></select></div>
     <div class="field"><label for="orient_up">Up when held normally</label><select id="orient_up"></select></div>
     <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it to the right.</span>
@@ -178,10 +178,10 @@
     <div class="field"><label>Follow gravity</label>
       <div class="checks">
         <label><input type="checkbox" id="follow_all"> All</label>
-        <label><input type="checkbox" id="follow_gravity_x"> X roll</label>
-        <label><input type="checkbox" id="follow_gravity_y"> Y pitch</label>
-        <label><input type="checkbox" id="follow_gravity_z"> Z twist</label></div>
-      <span class="hint muted small">A checked axis turns about a level, world-fixed direction instead of the controller's own axis: X about forward made level, Y about left made level, Z about straight up. With Y and Z checked, up / down stays up / down however you roll it (rolled 90°, twist moves it up / down instead of pitch). With X and Z checked, nose up 90°, twist and roll swap the same way. Unchecked: the controller's own axis, whatever its pose. Applies to scrolling too.</span></div>
+        <label><input type="checkbox" id="follow_gravity_roll"> Roll <span class="muted" id="role_roll"></span></label>
+        <label><input type="checkbox" id="follow_gravity_pitch"> Pitch <span class="muted" id="role_pitch"></span></label>
+        <label><input type="checkbox" id="follow_gravity_twist"> Twist <span class="muted" id="role_twist"></span></label></div>
+      <span class="hint muted small">Roll, pitch and twist are the sensor axes from Sensor orientation (shown in brackets). A checked one measures turning about a level, world-fixed direction instead of the sensor's own axis: roll about forward made level, pitch about left made level, twist about straight up. With pitch and twist checked, up / down stays up / down however you roll it (rolled 90°, twist moves it up / down instead of pitch). With roll and twist checked, nose up 90°, twist and roll swap the same way. Unchecked: the raw sensor axis, whatever the pose. Applies to scrolling too.</span></div>
     </details>
     <details class="group" data-key="speed"><summary>Speed<span class="dirty-dot" hidden></span></summary>
     <div class="field"><label for="pointer_speed">Pointer speed</label>
@@ -430,9 +430,12 @@
     const values = rates || [0, 0, 0];
     const hottest = Math.max(...values.map(Math.abs)) > 20
       ? values.map(Math.abs).indexOf(Math.max(...values.map(Math.abs))) : -1;
+    const r = info ? roles() : {};
+    const roleOf = (name) => Object.keys(r).find((role) => r[role] && r[role][1] === name);
     $("axes").replaceChildren(...["X", "Y", "Z"].flatMap((name, i) => {
       const hot = i === hottest ? "hot" : "";
-      const label = Object.assign(document.createElement("span"), { textContent: name, className: hot });
+      const role = roleOf(name);
+      const label = Object.assign(document.createElement("span"), { textContent: role ? `${name} · ${role}` : name, className: hot });
       const track = Object.assign(document.createElement("div"), { className: "track " + hot });
       const fill = Object.assign(document.createElement("div"), { className: "fill" });
       const share = Math.min(1, Math.abs(values[i]) / 300) * 50;
@@ -505,7 +508,7 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity_x, #follow_gravity_y, #follow_gravity_z, #button-fields select, #pin-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #button-fields select, #pin-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
@@ -517,10 +520,25 @@
     $("auto_arm").checked = s.auto_arm;
     for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = s["follow_gravity_" + axis];
     syncFollowAll();
+    showRoles();
     updateOutputs();
   }
 
-  const FOLLOW_AXES = ["x", "y", "z"];
+  const FOLLOW_AXES = ["roll", "pitch", "twist"];
+
+  // Which raw sensor axis is roll (forward), pitch (left = up × forward) and twist (up), from the
+  // Sensor orientation fields. Shown next to the Follow gravity boxes and the X / Y / Z bars.
+  function roles() {
+    const vec = (spec) => [0, 1, 2].map((i) => (i === "xyz".indexOf(spec[1]) ? (spec[0] === "-" ? -1 : 1) : 0));
+    const f = vec($("orient_forward").value), u = vec($("orient_up").value);
+    const l = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]];
+    const name = (v) => { const i = v.findIndex((x) => x !== 0); return i < 0 ? null : (v[i] < 0 ? "−" : "+") + "XYZ"[i]; };
+    return { roll: name(f), pitch: name(l), twist: name(u) };
+  }
+  function showRoles() {
+    const r = roles();
+    for (const role of FOLLOW_AXES) $("role_" + role).textContent = r[role] ? `(sensor ${r[role]})` : "";
+  }
 
   function syncFollowAll() {  // "All" is checked, unchecked or in between from the three axes.
     const on = FOLLOW_AXES.filter((axis) => $("follow_gravity_" + axis).checked).length;
@@ -530,6 +548,7 @@
 
   function readForm() {
     return {
+      settings_version: info.settings.settings_version,
       ...Object.fromEntries(AXIS_FIELDS.map((key) => [key, $(key).value])),
       ...Object.fromEntries(SLIDERS.map((key) => [key, Number($(key).value)])),
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
@@ -554,6 +573,7 @@
 
   function changed() {
     syncFollowAll();
+    showRoles();
     updateOutputs();
     dirty = canonical(readForm()) !== canonical(info.settings);
     const clash = $("orient_forward").value[1] === $("orient_up").value[1];

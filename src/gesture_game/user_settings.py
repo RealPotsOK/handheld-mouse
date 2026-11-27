@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from .controller import PIN_NAMES
-from .mouse_control import DEFAULT_BUTTONS, DEFAULT_PINS, ROLES, MouseSettings
+from .mouse_control import DEFAULT_BUTTONS, DEFAULT_PINS, ROLES, MouseSettings, orientation, parse_axis
 
 Axis = Literal["+x", "-x", "+y", "-y", "+z", "-z"]
 Pin = Literal["D0", "D1", "D2", "D3", "D6", "D7", "D8", "D9", "D10", "none"]
@@ -41,12 +41,13 @@ ROLE_LABELS = {
     "back": "Back",
     "none": "Nothing",
 }
-AXIS_LABELS = {
-    "+x": "Roll (X)", "-x": "Roll reversed (−X)",
-    "+y": "Pitch (Y)", "-y": "Pitch reversed (−Y)",
-    "+z": "Twist (Z)", "-z": "Twist reversed (−Z)",
+AXIS_LABELS = {  # Raw sensor axes.
+    "+x": "X", "-x": "X reversed (−X)",
+    "+y": "Y", "-y": "Y reversed (−Y)",
+    "+z": "Z", "-z": "Z reversed (−Z)",
     "off": "Off",
 }
+SETTINGS_VERSION = 2  # 2: every axis setting is a raw sensor axis (1: in forward / left / up terms).
 
 
 PIN_LABELS = {
@@ -57,10 +58,12 @@ PIN_LABELS = {
 
 
 class ControllerSettings(BaseModel):
+    settings_version: int = SETTINGS_VERSION
     # Wiring: which pin each button is on, and how the motion sensor is mounted.
     pins: dict[ButtonName, Pin] = Field(default_factory=lambda: dict(DEFAULT_PINS))
-    orient_forward: Axis = "+x"  # Sensor axis pointing forward (the controller's roll axis) ...
-    orient_up: Axis = "+z"       # ... and up, when held normally.
+    orient_forward: Axis = "+x"  # Sensor axis pointing forward (the roll axis) and up, when held
+    orient_up: Axis = "+z"       # normally. Only follow gravity uses these.
+    # Every axis below is a raw sensor axis.
     axis_x: Axis = "+x"                      # Rotation that moves the pointer right.
     axis_y: Axis = "+y"                      # Rotation that moves the pointer down.
     axis_yaw: Axis | Literal["off"] = "-z"   # Extra rotation added to horizontal motion.
@@ -69,10 +72,10 @@ class ControllerSettings(BaseModel):
     y_speed: float = Field(1.0, ge=0.1, le=5.0)
     z_speed: float = Field(1.0, ge=0.1, le=5.0)
     acceleration: float = Field(1.0, ge=0.0, le=1.0)  # 1 = fast flicks go further, 0 = none.
-    # Follow gravity, per axis: turning is measured about level, world-fixed directions instead.
-    follow_gravity_x: bool = False
-    follow_gravity_y: bool = True
-    follow_gravity_z: bool = True
+    # Follow gravity, per role: turning is measured about level, world-fixed directions instead.
+    follow_gravity_roll: bool = False
+    follow_gravity_pitch: bool = True
+    follow_gravity_twist: bool = True
     scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
     scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # 1x = SCROLL_BASE scroll px per pointer point.
@@ -93,12 +96,18 @@ class ControllerSettings(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _one_follow_gravity_switch(cls, data: Any) -> Any:
-        # Saved before follow gravity was per axis: one switch for pitch (Y) and twist (Z).
-        if isinstance(data, dict) and "follow_gravity" in data:
-            data = dict(data)
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        # Saved before follow gravity was per role: one switch for pitch and twist ...
+        if "follow_gravity" in data:
             old = bool(data.pop("follow_gravity"))
-            data.setdefault("follow_gravity_y", old)
-            data.setdefault("follow_gravity_z", old)
+            data.setdefault("follow_gravity_pitch", old)
+            data.setdefault("follow_gravity_twist", old)
+        # ... or briefly per controller axis X / Y / Z.
+        for axis, role in (("x", "roll"), ("y", "pitch"), ("z", "twist")):
+            if "follow_gravity_" + axis in data:
+                data.setdefault("follow_gravity_" + role, bool(data.pop("follow_gravity_" + axis)))
         return data
 
     @model_validator(mode="after")
@@ -119,7 +128,7 @@ class ControllerSettings(BaseModel):
             gain_fast=MouseSettings.gain_fast * self.pointer_speed,
             gain_flat=MouseSettings.gain_flat * self.pointer_speed,
             acceleration=self.acceleration,
-            follow_gravity_axes=(self.follow_gravity_x, self.follow_gravity_y, self.follow_gravity_z),
+            follow_gravity_axes=(self.follow_gravity_roll, self.follow_gravity_pitch, self.follow_gravity_twist),
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,
@@ -130,12 +139,40 @@ class ControllerSettings(BaseModel):
         )
 
 
+_AXIS_KEYS = ("axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x")
+
+
+def to_sensor_axes(data: Any) -> Any:
+    """Settings saved before version 2 had their axes in forward / left / up terms (through the
+    sensor orientation); turn them into the same raw sensor axes, so nothing moves differently."""
+    if not isinstance(data, dict) or data.get("settings_version", 1) >= 2:
+        return data
+    data = dict(data)
+    try:
+        mapping = orientation(data.get("orient_forward", "+x"), data.get("orient_up", "+z"))
+    except ValueError:
+        mapping = orientation("+x", "+z")
+    for key in _AXIS_KEYS:
+        value = data.get(key)
+        if isinstance(value, str) and value != "off":
+            role, sign = parse_axis(value)
+            index, mount = mapping[role]
+            data[key] = ("-" if sign * mount < 0 else "+") + "xyz"[index]
+    speeds = [data.get(key) for key in ("x_speed", "y_speed", "z_speed")]
+    for role, speed in enumerate(speeds):
+        if speed is not None:
+            data["xyz"[mapping[role][0]] + "_speed"] = speed
+    data["settings_version"] = SETTINGS_VERSION
+    return data
+
+
 def load(path: Path, defaults: ControllerSettings) -> tuple[ControllerSettings, str | None]:
     """Saved settings, or ``defaults`` with a message when the file is missing or unreadable."""
     if not path.is_file():
         return defaults, None
     try:
-        return ControllerSettings.model_validate(json.loads(path.read_text(encoding="utf-8"))), None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return ControllerSettings.model_validate(to_sensor_axes(data)), None
     except (OSError, ValueError, ValidationError) as error:
         return defaults, f"Could not read {path}, using defaults: {error}"
 
