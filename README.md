@@ -59,7 +59,9 @@ The **Settings** section of the page has:
   are ignored (they do not block arming).
 - **Sensor orientation**: how the motion sensor is mounted. **Detect orientation** asks you to hold
   the controller normally (finds up) and then roll it right (finds forward); or pick the sensor axes
-  yourself. Everything else (pointer and scroll axes, follow gravity, the X / Y / Z bars) is then in
+  yourself. Detect keeps the exact axis your wrist rolls about, which is usually tilted from every
+  sensor axis because the forearm and the grip are at an angle; rounded to a sensor axis, a wrist
+  roll would also register as some twist and, with follow gravity, curve the pointer. Everything else (pointer and scroll axes, follow gravity, the X / Y / Z bars) is then in
   the controller's own terms: X roll, Y pitch, Z twist.
 
 - **Pointer axes**: which rotation moves the pointer left / right and up / down, plus an optional

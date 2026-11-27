@@ -97,6 +97,9 @@ class MouseSettings:
     orient_forward: str = "+x"    # Sensor axis pointing forward (the roll axis) ...
     orient_up: str = "+z"         # ... and up, when the controller is held normally. The rest of
                                   # the code works in controller axes: X roll, Y pitch, Z twist.
+    # Measured instead (Detect orientation): rows forward / left / up in sensor axes. Forward is
+    # the exact axis the wrist rolls about, which is usually tilted from every sensor axis.
+    orient_matrix: list[list[float]] | None = None
     follow_gravity: bool = True   # Rolled: pitch (Y) and twist (Z) blend by the roll angle, so up /
                                   # down stays world up / down (see _world_rate).
     gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
@@ -113,8 +116,33 @@ class MouseSettings:
         return GestureTiming(back_s=self.back_s, back_cancel_s=self.back_cancel_s, ring_tap_s=self.ring_tap_s)
 
 
-def orientation(forward: str, up: str) -> list[tuple[int, float]]:
-    """Controller axes (X forward / roll, Y left / pitch, Z up / twist) as signed sensor axes.
+def _rotate(matrix: list[list[float]], vector) -> tuple[float, float, float]:
+    """Sensor-axis values -> controller axes (each matrix row is a controller axis in sensor axes)."""
+    return tuple(sum(row[axis] * vector[axis] for axis in range(3)) for row in matrix)
+
+
+def _unit(vector) -> list[float]:
+    size = math.sqrt(sum(value * value for value in vector))
+    if size < 1e-6:
+        raise ValueError("zero vector")
+    return [value / size for value in vector]
+
+
+def _cross(a, b) -> list[float]:
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def measured_orientation(roll_axis, up) -> list[list[float]]:
+    """Rows forward / left / up from a measured roll axis (the rotation while rolling right) and the
+    accelerometer reading held normally. Forward is exactly the roll axis; up is made square to it."""
+    forward = _unit(roll_axis)
+    dot = sum(u * f for u, f in zip(up, forward, strict=True))
+    up = _unit([u - dot * f for u, f in zip(up, forward, strict=True)])
+    return [forward, _cross(up, forward), up]
+
+
+def orientation(forward: str, up: str) -> list[list[float]]:
+    """Controller axes (X forward / roll, Y left / pitch, Z up / twist) as rows in sensor axes.
 
     Left is up x forward, so the controller axes stay right-handed however the sensor is mounted.
     """
@@ -126,8 +154,7 @@ def orientation(forward: str, up: str) -> list[tuple[int, float]]:
     u = [0.0, 0.0, 0.0]
     f[f_index], u[u_index] = f_sign, u_sign
     left = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]]
-    l_index = max(range(3), key=lambda axis: abs(left[axis]))
-    return [(f_index, f_sign), (l_index, math.copysign(1.0, left[l_index])), (u_index, u_sign)]
+    return [f, left, u]
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -262,7 +289,9 @@ class MouseController:
         self._pin_bits = {
             name: pin_bit(pin) for name, pin in self.settings.pins.items() if pin in PIN_NAMES
         }
-        self._orient = orientation(self.settings.orient_forward, self.settings.orient_up)
+        self._orient = self.settings.orient_matrix or orientation(
+            self.settings.orient_forward, self.settings.orient_up
+        )
 
     def _wired(self, frame: ControllerFrame) -> ControllerFrame:
         """The frame in controller terms: buttons from their pins, axes as forward / left / up."""
@@ -274,14 +303,12 @@ class MouseController:
         return replace(
             frame,
             buttons=buttons,
-            angle_mdeg=tuple(sign * frame.angle_mdeg[index] for index, sign in self._orient),
-            accel_mg=tuple(int(sign * frame.accel_mg[index]) for index, sign in self._orient),
+            angle_mdeg=tuple(round(value) for value in _rotate(self._orient, frame.angle_mdeg)),
+            accel_mg=tuple(round(value) for value in _rotate(self._orient, frame.accel_mg)),
         )
 
     def _oriented_rates(self, rates):
-        if rates is None:
-            return None
-        return tuple(sign * rates[index] for index, sign in self._orient)
+        return None if rates is None else _rotate(self._orient, rates)
 
     def _apply_axes(self) -> None:
         self._axis_x = parse_axis(self.settings.axis_x)

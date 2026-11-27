@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 from typing import Literal
@@ -61,6 +62,10 @@ class ControllerSettings(BaseModel):
     pins: dict[ButtonName, Pin] = Field(default_factory=lambda: dict(DEFAULT_PINS))
     orient_forward: Axis = "+x"  # Sensor axis pointing forward (the controller's roll axis) ...
     orient_up: Axis = "+z"       # ... and up, when held normally.
+    # Set by Detect orientation: rows forward / left / up in sensor axes, with forward exactly the
+    # axis the wrist rolls about. Overrides orient_forward / orient_up (which then show the nearest
+    # sensor axes); picking those by hand clears it.
+    orient_matrix: list[list[float]] | None = None
     axis_x: Axis = "+x"                      # Rotation that moves the pointer right.
     axis_y: Axis = "+y"                      # Rotation that moves the pointer down.
     axis_yaw: Axis | Literal["off"] = "-z"   # Extra rotation added to horizontal motion.
@@ -91,6 +96,22 @@ class ControllerSettings(BaseModel):
     def _orientation_is_possible(self) -> ControllerSettings:
         if self.orient_forward[1] == self.orient_up[1]:
             raise ValueError("Forward and up must be different sensor axes")
+        m = self.orient_matrix
+        if m is not None:
+            if len(m) != 3 or any(len(row) != 3 for row in m):
+                raise ValueError("orient_matrix must be 3 x 3")
+            if not all(math.isfinite(value) for row in m for value in row):
+                raise ValueError("orient_matrix must be finite")
+            for i in range(3):
+                for j in range(3):
+                    dot = sum(m[i][k] * m[j][k] for k in range(3))
+                    if abs(dot - (1.0 if i == j else 0.0)) > 0.02:
+                        raise ValueError("orient_matrix rows must be perpendicular unit vectors")
+            det = (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+                   - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                   + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+            if det < 0:
+                raise ValueError("orient_matrix must be right-handed (left = up x forward)")
         return self
 
     def mouse_settings(self) -> MouseSettings:
@@ -98,6 +119,7 @@ class ControllerSettings(BaseModel):
             pins=dict(self.pins),
             orient_forward=self.orient_forward,
             orient_up=self.orient_up,
+            orient_matrix=[list(row) for row in self.orient_matrix] if self.orient_matrix else None,
             axis_x=self.axis_x,
             axis_y=self.axis_y,
             axis_yaw=self.axis_yaw,

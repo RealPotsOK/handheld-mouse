@@ -54,6 +54,13 @@ def test_bad_settings_are_rejected_and_a_bad_file_falls_back(tmp_path):
         ControllerSettings(pins={"MOVE": "D4"})  # The IMU's bus, not a button pin.
     with pytest.raises(ValidationError):
         ControllerSettings(orient_forward="+z", orient_up="-z")
+    with pytest.raises(ValidationError):
+        ControllerSettings(orient_matrix=[[1, 0, 0], [0, 1, 0], [0, 0, -1]])  # Left-handed.
+    with pytest.raises(ValidationError):
+        ControllerSettings(orient_matrix=[[1, 0, 0], [0.5, 1, 0], [0, 0, 1]])  # Not square.
+    c, s = 0.866, 0.5
+    tilted = ControllerSettings(orient_matrix=[[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    assert tilted.mouse_settings().orient_matrix == [[c, 0, s], [0, 1, 0], [-s, 0, c]]
     wired = ControllerSettings(pins={"MOVE": "D2"}, orient_forward="+y", orient_up="-x")
     assert wired.pins["GAZE"] == "D10" and wired.mouse_settings().orient_up == "-x"
     path = tmp_path / "controller-settings.json"

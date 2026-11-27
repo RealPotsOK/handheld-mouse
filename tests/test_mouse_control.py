@@ -805,3 +805,47 @@ def test_follow_gravity_works_with_a_rotated_sensor():
 def test_forward_and_up_must_be_different_axes():
     with pytest.raises(ValueError):
         Rig(MouseSettings(orient_forward="+x", orient_up="-x"))
+
+
+def sweep_roll(rig, axis, degrees=60, frames=100):
+    """Roll left by half the sweep (movement off), then sweep right across; return the path."""
+    step = degrees / 2 / 50 / 0.005
+    for _ in range(50):
+        rig.frame(rate=tuple(-step * a for a in axis))
+    rig.run(20)
+    toggle_on(rig)
+    path = []
+    for _ in range(frames):
+        rig.frame(rate=tuple(degrees / frames / 0.005 * a for a in axis))
+        path.append((rig.sink.x, rig.sink.y))
+    return path
+
+
+TILTED = (math.cos(math.radians(30)), 0.0, math.sin(math.radians(30)))  # Forearm axis, 30 deg up.
+
+
+def test_a_tilted_wrist_roll_axis_curves_the_pointer_unless_it_is_measured():
+    from gesture_game.mouse_control import measured_orientation
+
+    plain = MouseSettings(acceleration=0.0, axis_yaw="-z", follow_gravity=True)
+    curved = sweep_roll(Rig(plain).armed(), TILTED)
+    ys = [y for _x, y in curved]
+    assert max(ys) - min(ys) > 25  # Rounded to the sensor's X: a parabola, as reported.
+
+    measured = MouseSettings(acceleration=0.0, axis_yaw="-z", follow_gravity=True,
+                             orient_matrix=measured_orientation(TILTED, (0.0, 0.0, 1.0)))
+    straight = sweep_roll(Rig(measured).armed(), TILTED)
+    ys = [y for _x, y in straight]
+    assert max(ys) - min(ys) <= 1 and straight[-1][0] - straight[0][0] > 150  # Straight across.
+
+
+def test_measured_orientation_is_square_and_right_handed():
+    from gesture_game.mouse_control import measured_orientation
+
+    m = measured_orientation((0.1, -0.2, -0.97), (0.98, 0.1, 0.05))
+    for i in range(3):
+        for j in range(3):
+            assert sum(m[i][k] * m[j][k] for k in range(3)) == pytest.approx(1.0 if i == j else 0.0, abs=1e-9)
+    left = [m[2][1] * m[0][2] - m[2][2] * m[0][1], m[2][2] * m[0][0] - m[2][0] * m[0][2],
+            m[2][0] * m[0][1] - m[2][1] * m[0][0]]
+    assert left == pytest.approx(m[1])  # left = up x forward
