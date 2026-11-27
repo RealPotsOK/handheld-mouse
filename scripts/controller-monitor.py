@@ -31,9 +31,7 @@ def main() -> None:
     try:
         while True:
             snap = state.snapshot()
-            buttons = " ".join(
-                f"{name}:{'#' if pressed else '.'}" for name, pressed in snap["button_states"].items()
-            )
+            buttons = "pins " + (" ".join(snap["pins_down"]) or "-")  # Held pins, e.g. "pins D2 D7".
             if snap["port"] != last_port:
                 last_port = snap["port"]
                 if last_port:

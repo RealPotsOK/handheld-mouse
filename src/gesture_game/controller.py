@@ -1,9 +1,10 @@
 """Handheld IMU + button controller (XIAO ESP32S3 + MPU-6050).
 
-The firmware in button-handler/firmware/XIAO_ESP32S3_Controller sends 26-byte payloads over
-USB serial (wrapped in a small frame) and over Bluetooth LE (one to four payloads per
-notification). This module decodes both, tracks link health, and keeps the latest controller
-state for the dashboard and the pointer fusion.
+The firmware in button-handler/firmware/XIAO_ESP32S3_Controller sends payloads over USB serial
+(wrapped in a small frame) and over Bluetooth LE (one to four payloads per notification). Version 3
+payloads (28 bytes) carry every usable pin (D0-D3, D6-D10), so any grip's wiring can be mapped to
+buttons on the page; version 2 (26 bytes, older firmware) carries five fixed buttons. This module
+decodes both, tracks link health, and keeps the latest controller state.
 """
 
 from __future__ import annotations
@@ -17,8 +18,15 @@ from typing import Any
 
 PROTOCOL_VERSION = 2
 PAYLOAD_SIZE = 26
+PINS_VERSION = 3
+PINS_PAYLOAD_SIZE = 28
+PAYLOAD_SIZES = {PROTOCOL_VERSION: PAYLOAD_SIZE, PINS_VERSION: PINS_PAYLOAD_SIZE}
 SYNC = b"\xa5\x5a"
 FRAME_SIZE = len(SYNC) + 1 + PAYLOAD_SIZE + 1
+# XIAO pins the firmware reports (bit n of the pin mask is Dn; D4 / D5 are the IMU's bus).
+PIN_NAMES = ("D0", "D1", "D2", "D3", "D6", "D7", "D8", "D9", "D10")
+# The original five-button grip: which pin each button bit (GAZE, MOVE, LEFT, RIGHT, SCROLL) is on.
+LEGACY_PINS = ("D10", "D9", "D0", "D8", "D7")
 ESPRESSIF_USB_VID = 0x303A
 BUTTON_NAMES = ("GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL")  # Flag bits 0-4.
 BLE_SERVICE_UUID = "aa790001-3603-46dd-97fa-1a24bf51fa5d"
@@ -31,6 +39,21 @@ FLAG_IMU_READY = 0x80
 UINT16 = 1 << 16
 UINT32 = 1 << 32
 _PAYLOAD = struct.Struct("<BBHI3i3h")
+_PINS = struct.Struct("<H")
+
+
+def pin_bit(name: str) -> int:
+    """'D7' -> 1 << 7."""
+    return 1 << int(name[1:])
+
+
+def legacy_pins(buttons: int) -> int:
+    """Pin mask of a version 2 frame's five buttons, on the original grip's pins."""
+    return sum(pin_bit(pin) for bit, pin in enumerate(LEGACY_PINS) if buttons & (1 << bit))
+
+
+def pins_down(mask: int) -> list[str]:
+    return [name for name in PIN_NAMES if mask & pin_bit(name)]
 
 
 class ControllerFrameError(ValueError):
@@ -46,6 +69,12 @@ class ControllerFrame:
     device_us: int
     angle_mdeg: tuple[int, int, int]
     accel_mg: tuple[int, int, int]
+    pins: int | None = None  # Pins held down (bit n = Dn); None for version 2 frames.
+
+    @property
+    def pin_mask(self) -> int:
+        """Pins held down; a version 2 frame's buttons on the original grip's pins."""
+        return legacy_pins(self.buttons) if self.pins is None else self.pins
 
 
 def crc8(data: bytes) -> int:
@@ -58,11 +87,12 @@ def crc8(data: bytes) -> int:
 
 
 def decode_payload(payload: bytes) -> ControllerFrame:
-    if len(payload) != PAYLOAD_SIZE:
-        raise ControllerFrameError(f"payload must be {PAYLOAD_SIZE} bytes")
-    version, flags, sequence, device_us, *values = _PAYLOAD.unpack(payload)
-    if version != PROTOCOL_VERSION:
+    version = payload[0] if payload else None
+    if version not in PAYLOAD_SIZES:
         raise ControllerFrameError(f"unsupported protocol version {version}")
+    if len(payload) != PAYLOAD_SIZES[version]:
+        raise ControllerFrameError(f"version {version} payload must be {PAYLOAD_SIZES[version]} bytes")
+    _version, flags, sequence, device_us, *values = _PAYLOAD.unpack(payload[:PAYLOAD_SIZE])
     if flags & 0x20:
         raise ControllerFrameError("reserved flag bits are set")
     return ControllerFrame(
@@ -73,26 +103,31 @@ def decode_payload(payload: bytes) -> ControllerFrame:
         device_us=device_us,
         angle_mdeg=tuple(values[:3]),
         accel_mg=tuple(values[3:]),
+        pins=_PINS.unpack(payload[PAYLOAD_SIZE:])[0] if version == PINS_VERSION else None,
     )
 
 
 def encode_frame(frame: ControllerFrame) -> bytes:
-    """Encode a serial frame exactly as the firmware does (used by tests and simulators)."""
+    """Encode a serial frame as the firmware does (used by tests and simulators): version 3 when
+    the frame has pins, else version 2."""
     flags = (
         frame.buttons
         | (FLAG_STILL if frame.still else 0)
         | (FLAG_IMU_READY if frame.imu_ready else 0)
     )
     wrapped = [((value + (1 << 31)) % UINT32) - (1 << 31) for value in frame.angle_mdeg]
+    version = PROTOCOL_VERSION if frame.pins is None else PINS_VERSION
     payload = _PAYLOAD.pack(
-        PROTOCOL_VERSION,
+        version,
         flags,
         frame.sequence % UINT16,
         frame.device_us % UINT32,
         *wrapped,
         *frame.accel_mg,
     )
-    body = bytes([PAYLOAD_SIZE]) + payload
+    if frame.pins is not None:
+        payload += _PINS.pack(frame.pins)
+    body = bytes([len(payload)]) + payload
     return SYNC + body + bytes([crc8(body)])
 
 
@@ -119,10 +154,17 @@ class FrameParser:
             if start:
                 self.skipped_bytes += start
                 del self._buffer[:start]
-            if len(self._buffer) < FRAME_SIZE:
+            if len(self._buffer) < 3:
                 return frames
-            body = bytes(self._buffer[2 : FRAME_SIZE - 1])
-            if body[0] != PAYLOAD_SIZE or crc8(body) != self._buffer[FRAME_SIZE - 1]:
+            if self._buffer[2] not in PAYLOAD_SIZES.values():
+                self.crc_errors += 1
+                del self._buffer[:1]
+                continue
+            frame_size = len(SYNC) + 1 + self._buffer[2] + 1
+            if len(self._buffer) < frame_size:
+                return frames
+            body = bytes(self._buffer[2 : frame_size - 1])
+            if crc8(body) != self._buffer[frame_size - 1]:
                 self.crc_errors += 1
                 del self._buffer[:1]
                 continue
@@ -132,7 +174,7 @@ class FrameParser:
                 self.invalid_frames += 1
                 del self._buffer[:1]
                 continue
-            del self._buffer[:FRAME_SIZE]
+            del self._buffer[:frame_size]
 
 
 def _signed_delta(current: int, previous: int, modulus: int) -> int:
@@ -257,6 +299,8 @@ class ControllerState:
                 "button_states": {
                     name: bool(buttons & (1 << index)) for index, name in enumerate(BUTTON_NAMES)
                 },
+                "pins_down": pins_down(frame.pin_mask) if frame else [],
+                "angle_deg": [round(value / 1000, 2) for value in frame.angle_mdeg] if frame else None,
                 "imu_ready": frame.imu_ready if frame else False,
                 "still": frame.still if frame else False,
                 "gyro_dps": [round(rate, 1) for rate in self._rates]
@@ -365,11 +409,13 @@ class SerialControllerReader:
 
 
 def split_ble_payloads(data: bytes | bytearray) -> list[ControllerFrame]:
-    """Decode a BLE notification: whole 26-byte payloads back to back; bad ones are skipped."""
+    """Decode a BLE notification: whole payloads back to back (all the same version, so the first
+    byte gives their size); bad ones are skipped."""
+    size = PAYLOAD_SIZES.get(data[0], PAYLOAD_SIZE) if data else PAYLOAD_SIZE
     frames = []
-    for offset in range(0, len(data) - PAYLOAD_SIZE + 1, PAYLOAD_SIZE):
+    for offset in range(0, len(data) - size + 1, size):
         try:
-            frames.append(decode_payload(bytes(data[offset : offset + PAYLOAD_SIZE])))
+            frames.append(decode_payload(bytes(data[offset : offset + size])))
         except ControllerFrameError:
             continue
     return frames

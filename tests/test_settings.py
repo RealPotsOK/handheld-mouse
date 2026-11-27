@@ -50,6 +50,12 @@ def test_bad_settings_are_rejected_and_a_bad_file_falls_back(tmp_path):
         ControllerSettings(acceleration=2)
     with pytest.raises(ValidationError):
         ControllerSettings(scroll_axis_x="w")
+    with pytest.raises(ValidationError):
+        ControllerSettings(pins={"MOVE": "D4"})  # The IMU's bus, not a button pin.
+    with pytest.raises(ValidationError):
+        ControllerSettings(orient_forward="+z", orient_up="-z")
+    wired = ControllerSettings(pins={"MOVE": "D2"}, orient_forward="+y", orient_up="-x")
+    assert wired.pins["GAZE"] == "D10" and wired.mouse_settings().orient_up == "-x"
     path = tmp_path / "controller-settings.json"
     path.write_text("{not json")
     loaded, error = load(path, ControllerSettings(pointer_speed=3))
@@ -61,14 +67,16 @@ def test_page_saves_settings_and_they_load_at_the_next_start(tmp_path):
         reply = client.get("/api/settings").json()
         assert reply["settings"] == reply["defaults"]
         assert set(reply["labels"]["roles"]) >= {"toggle_move", "none"}
-        new = {**reply["settings"], "axis_y": "-y", "scroll_distance": 2.5, "acceleration": 0.25, "scroll_axis_y": "-z", "follow_gravity": False, "auto_arm": True,
+        new = {**reply["settings"], "axis_y": "-y", "scroll_distance": 2.5, "acceleration": 0.25, "scroll_axis_y": "-z", "follow_gravity": False, "orient_forward": "+y", "orient_up": "-x",
+               "pins": {**reply["settings"]["pins"], "MOVE": "D2", "SCROLL": "none"}, "auto_arm": True,
                "buttons": {**reply["settings"]["buttons"], "GAZE": "toggle_move", "MOVE": "none"}}
         assert client.put("/api/settings", json=new).status_code == 200
         mouse = client.get("/api/state").json()["mouse"]
         assert mouse["auto_arm"] is True and mouse["buttons"]["GAZE"] == "toggle_move"
         assert mouse["settings"]["axis_y"] == "-y" and mouse["settings"]["scroll_scale"] == pytest.approx(0.05)
         assert mouse["settings"]["acceleration"] == 0.25 and mouse["settings"]["follow_gravity"] is False
-        assert mouse["settings"]["scroll_axis_y"] == "-z"
+        assert mouse["settings"]["scroll_axis_y"] == "-z" and mouse["settings"]["orient_up"] == "-x"
+        assert mouse["settings"]["pins"]["MOVE"] == "D2"
         assert client.put("/api/settings", json={**new, "axis_x": "sideways"}).status_code == 422
 
     saved = json.loads((tmp_path / "controller-settings.json").read_text())

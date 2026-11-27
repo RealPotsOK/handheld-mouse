@@ -175,3 +175,27 @@ def test_ble_notification_splits_payloads_and_matches_devices():
     assert not ble_device_matches("Keyboard", [], None)
     assert ble_device_matches("GestureGame-A626", [], "gesturegame-a626")
     assert not ble_device_matches("GestureGame-0001", [BLE_SERVICE_UUID], "GestureGame-A626")
+
+
+def test_version_3_frames_carry_every_pin_and_mix_with_version_2():
+    from gesture_game.controller import PINS_PAYLOAD_SIZE, legacy_pins, pins_down
+
+    pinned = frame(7, pins=(1 << 2) | (1 << 7) | (1 << 10), buttons=0b10001)
+    encoded = encode_frame(pinned)
+    assert len(encoded) == 4 + PINS_PAYLOAD_SIZE and encoded[3] == 3
+    stream = encode_frame(frame(6)) + encoded + encode_frame(frame(8, buttons=0b100))
+    decoded = FrameParser().feed(stream)
+    assert [item.sequence for item in decoded] == [6, 7, 8]
+    assert decoded[1] == pinned and pins_down(decoded[1].pin_mask) == ["D2", "D7", "D10"]
+    assert decoded[2].pins is None and decoded[2].pin_mask == legacy_pins(0b100) == 1 << 0  # LEFT: D0
+
+
+def test_version_3_bluetooth_payloads_and_state_report_pins():
+    from gesture_game.controller import split_ble_payloads
+
+    payloads = b"".join(encode_frame(frame(n, pins=1 << 3))[3:-1] for n in (1, 2, 3))
+    assert [item.pins for item in split_ble_payloads(payloads)] == [8, 8, 8]
+    state = ControllerState(enabled=True, activation_frames=1, clock=Clock())
+    state.receive(frame(1, pins=(1 << 3) | (1 << 9), angle=(1500, 0, -250)))
+    snapshot = state.snapshot()
+    assert snapshot["pins_down"] == ["D3", "D9"] and snapshot["angle_deg"] == [1.5, 0.0, -0.25]

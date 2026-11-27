@@ -7,11 +7,14 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from .mouse_control import DEFAULT_BUTTONS, ROLES, MouseSettings
+from .controller import PIN_NAMES
+from .mouse_control import DEFAULT_BUTTONS, DEFAULT_PINS, ROLES, MouseSettings
 
 Axis = Literal["+x", "-x", "+y", "-y", "+z", "-z"]
+Pin = Literal["D0", "D1", "D2", "D3", "D6", "D7", "D8", "D9", "D10", "none"]
+assert set(Pin.__args__) == {*PIN_NAMES, "none"}  # type: ignore[attr-defined]
 ButtonName = Literal["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"]
 Role = Literal[
     "toggle_move", "left_click", "right_click", "scroll", "escape_back",
@@ -46,7 +49,18 @@ AXIS_LABELS = {
 }
 
 
+PIN_LABELS = {
+    "D0": "D0 (GPIO1)", "D1": "D1 (GPIO2)", "D2": "D2 (GPIO3)", "D3": "D3 (GPIO4)",
+    "D6": "D6 (GPIO43)", "D7": "D7 (GPIO44)", "D8": "D8 (GPIO7)", "D9": "D9 (GPIO8)",
+    "D10": "D10 (GPIO9)", "none": "Not connected",
+}
+
+
 class ControllerSettings(BaseModel):
+    # Wiring: which pin each button is on, and how the motion sensor is mounted.
+    pins: dict[ButtonName, Pin] = Field(default_factory=lambda: dict(DEFAULT_PINS))
+    orient_forward: Axis = "+x"  # Sensor axis pointing forward (the controller's roll axis) ...
+    orient_up: Axis = "+z"       # ... and up, when held normally.
     axis_x: Axis = "+x"                      # Rotation that moves the pointer right.
     axis_y: Axis = "+y"                      # Rotation that moves the pointer down.
     axis_yaw: Axis | Literal["off"] = "-z"   # Extra rotation added to horizontal motion.
@@ -68,8 +82,22 @@ class ControllerSettings(BaseModel):
     def _every_button(cls, value: dict[str, str]) -> dict[str, str]:
         return {**DEFAULT_BUTTONS, **value}
 
+    @field_validator("pins")
+    @classmethod
+    def _every_pin(cls, value: dict[str, str]) -> dict[str, str]:
+        return {**DEFAULT_PINS, **value}
+
+    @model_validator(mode="after")
+    def _orientation_is_possible(self) -> ControllerSettings:
+        if self.orient_forward[1] == self.orient_up[1]:
+            raise ValueError("Forward and up must be different sensor axes")
+        return self
+
     def mouse_settings(self) -> MouseSettings:
         return MouseSettings(
+            pins=dict(self.pins),
+            orient_forward=self.orient_forward,
+            orient_up=self.orient_up,
             axis_x=self.axis_x,
             axis_y=self.axis_y,
             axis_yaw=self.axis_yaw,

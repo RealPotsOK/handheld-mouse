@@ -28,6 +28,7 @@ from .mouse_output import MouseSink, create_mouse_sink
 from .user_settings import (
     AXIS_LABELS,
     BUTTON_LABELS,
+    PIN_LABELS,
     ROLE_LABELS,
     ControllerSettings,
 )
@@ -153,7 +154,7 @@ def create_app(
             "defaults": defaults.model_dump(),
             "file": str(settings_path),
             "load_error": current["load_error"],
-            "labels": {"buttons": BUTTON_LABELS, "roles": ROLE_LABELS, "axes": AXIS_LABELS},
+            "labels": {"buttons": BUTTON_LABELS, "roles": ROLE_LABELS, "axes": AXIS_LABELS, "pins": PIN_LABELS},
         }
 
     @app.get("/api/settings")

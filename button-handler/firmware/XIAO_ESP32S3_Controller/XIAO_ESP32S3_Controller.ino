@@ -1,38 +1,39 @@
 // GestureGame handheld controller for the Seeed XIAO ESP32S3 + MPU-6050 (GY-521).
 //
-// Samples at 200 Hz and sends the same 26-byte payload over two transports at once:
+// Samples at 200 Hz and sends the same 28-byte payload over two transports at once:
 //   USB serial  framed as below, every sample.
 //   Bluetooth LE notifications on the GestureGame service, four payloads per notification
 //                (every 20 ms), while a host is connected. Works on battery power.
 // The host (Python) decodes both in src/gesture_game/controller.py.
 //
-// Wiring (XIAO pin label -> GPIO), GG_LAYOUT 3 (default, the five-button battery controller):
+// Arduino IDE, Tools menu (board XIAO_ESP32S3): USB Mode "Hardware CDC and JTAG", USB CDC On
+// Boot "Enabled". (USB-OTG / TinyUSB is for the XIAO_ESP32S3_Mouse firmware instead.)
+//
+// Wiring (XIAO pin label -> GPIO):
 //   GY-521 VCC -> 3V3   GND -> GND   AD0 -> GND   SDA -> D4 (GPIO5)   SCL -> D5 (GPIO6)
-//   Bit 0 GAZE   top button     -> D10 (GPIO9)
-//   Bit 1 MOVE   thumb button   -> D9  (GPIO8)
-//   Bit 2 LEFT   index finger   -> D0  (GPIO1)
-//   Bit 3 RIGHT  middle finger  -> D8  (GPIO7)
-//   Bit 4 SCROLL ring finger    -> D7  (GPIO44)
-//   Other leg of every button -> GND (internal pull-ups, active low).
+//   Buttons: any of D0, D1, D2, D3, D6, D7, D8, D9, D10, other leg to GND (internal pull-ups,
+//   active low). The firmware reports every one of these pins; the GestureGame page shows which
+//   pin each button is on and which button does what (Setup > Buttons), so any grip's wiring works.
 //   Battery: 3.7 V LiPo on the BAT+ / BAT- pads under the board (charges from USB).
 //   Antenna: the included U.FL antenna must be plugged in for reliable Bluetooth.
-// Older four-button layouts (no SCROLL bit): GG_LAYOUT 1, the first breadboard prototype
-// (D2, D1, D7, D3), and GG_LAYOUT 2 (D0, D1, D2, D3).
+// Flags bits 0-4 still carry the original five-button grip's layout (top D10, thumb D9, index D0,
+// middle D8, ring D7) for older hosts.
 //
 // BLE (bytes as listed, payloads exactly as in the serial frame, no CRC: BLE has its own):
 //   Service  aa790001-3603-46dd-97fa-1a24bf51fa5d, advertised name "GestureGame-XXXX"
-//   Input    aa790002-...  notify: 1 to 4 concatenated 26-byte payloads
+//   Input    aa790002-...  notify: 1 to 4 concatenated 28-byte payloads
 //   Command  aa790003-...  write: 'R' restarts gyro calibration
 //   Status   aa790004-...  read: text such as "boot 3 · last reset brownout" (restart diagnostics)
 //
-// Serial frame: 0xA5 0x5A, length (26), payload, CRC-8 (poly 0x07, init 0) over length+payload.
+// Serial frame: 0xA5 0x5A, length (28), payload, CRC-8 (poly 0x07, init 0) over length+payload.
 // Payload (little endian):
-//   0      version = 2
+//   0      version = 3
 //   1      flags: bits 0-4 buttons (GAZE, MOVE, LEFT, RIGHT, SCROLL), bit 6 still, bit 7 IMU ready
 //   2..3   sequence (u16, wraps)
 //   4..7   device time in microseconds (u32, wraps)
 //   8..19  cumulative bias-corrected rotation about sensor X, Y, Z in millidegrees (i32, wraps)
 //   20..25 acceleration along sensor X, Y, Z in milli-g (i16)
+//   26..27 pins held down (u16): bit n is pin Dn (D4 / D5 are the IMU bus and always 0)
 // Host commands (single ASCII byte): 'R' restarts gyro calibration.
 
 #include <Arduino.h>
@@ -42,27 +43,24 @@
 #include <Wire.h>
 #include <esp_system.h>
 
-#ifndef GG_LAYOUT
-#define GG_LAYOUT 3
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 0
+#error "This is the GestureGame Mac app firmware: set Tools > USB Mode to 'Hardware CDC and JTAG'. (USB-OTG (TinyUSB) is for XIAO_ESP32S3_Mouse.)"
 #endif
 
 namespace {
 
 constexpr int kSda = 5;
 constexpr int kScl = 6;
-#if GG_LAYOUT == 1
-constexpr int kButtonPins[] = {3, 2, 44, 4};  // D2 GAZE, D1 MOVE, D7 LEFT, D3 RIGHT
-#elif GG_LAYOUT == 2
-constexpr int kButtonPins[] = {1, 2, 3, 4};   // D0 GAZE, D1 MOVE, D2 LEFT, D3 RIGHT
-#else
-constexpr int kButtonPins[] = {9, 8, 1, 7, 44};  // D10 GAZE, D9 MOVE, D0 LEFT, D8 RIGHT, D7 SCROLL
-#endif
-constexpr unsigned kButtonCount = sizeof(kButtonPins) / sizeof(kButtonPins[0]);
+// GPIO of each XIAO pin D0..D10; -1 for D4 / D5, the IMU's I2C bus.
+constexpr int kPinGpio[] = {1, 2, 3, 4, -1, -1, 43, 44, 7, 8, 9};
+constexpr unsigned kPinCount = sizeof(kPinGpio) / sizeof(kPinGpio[0]);
+// The original five-button grip, for flags bits 0-4: D10 GAZE, D9 MOVE, D0 LEFT, D8 RIGHT, D7 SCROLL.
+constexpr unsigned kLegacyPins[] = {10, 9, 0, 8, 7};
 constexpr int kLedPin = 21;                    // XIAO user LED, active low.
 constexpr uint8_t kImuAddress = 0x68;
 
-constexpr uint8_t kVersion = 2;
-constexpr uint8_t kPayloadSize = 26;
+constexpr uint8_t kVersion = 3;
+constexpr uint8_t kPayloadSize = 28;
 constexpr uint8_t kSync0 = 0xA5;
 constexpr uint8_t kSync1 = 0x5A;
 constexpr uint32_t kSampleIntervalUs = 5000;  // 200 Hz
@@ -91,8 +89,9 @@ struct Button {
   uint32_t changedAt = 0;
 };
 
-Button buttonState[kButtonCount];
-uint8_t buttons = 0;
+Button pinState[kPinCount];
+uint16_t pins = 0;    // Bit n: pin Dn held down (debounced).
+uint8_t buttons = 0;  // The same in the original grip's layout (flags bits 0-4).
 uint16_t sequence = 0;
 
 bool imuConfigured = false;
@@ -228,17 +227,22 @@ void updateImu(uint32_t nowMs, uint32_t nowUs) {
 }
 
 void updateButtons(uint32_t nowMs) {
-  for (unsigned index = 0; index < kButtonCount; ++index) {
-    Button &button = buttonState[index];
-    const bool raw = digitalRead(kButtonPins[index]) == LOW;
+  for (unsigned pin = 0; pin < kPinCount; ++pin) {
+    if (kPinGpio[pin] < 0) continue;
+    Button &button = pinState[pin];
+    const bool raw = digitalRead(kPinGpio[pin]) == LOW;
     if (raw != button.raw) {
       button.raw = raw;
       button.changedAt = nowMs;
     }
     if (nowMs - button.changedAt < kDebounceMs || button.pressed == raw) continue;
     button.pressed = raw;
-    if (raw) buttons |= 1 << index;
-    else buttons &= ~(1 << index);
+    if (raw) pins |= 1u << pin;
+    else pins &= ~(1u << pin);
+  }
+  buttons = 0;
+  for (unsigned bit = 0; bit < 5; ++bit) {
+    if (pins & (1u << kLegacyPins[bit])) buttons |= 1 << bit;
   }
 }
 
@@ -273,6 +277,7 @@ void buildPayload(uint8_t *payload, uint32_t nowUs) {
     put(payload + 8 + 4 * axis, static_cast<uint32_t>(wrappedMillidegrees(angle[axis])), 4);
     put(payload + 20 + 2 * axis, static_cast<uint16_t>(accelMilliG[axis]), 2);
   }
+  put(payload + 26, pins, 2);
 }
 
 class ServerCallbacks : public BLEServerCallbacks {
@@ -370,7 +375,7 @@ void updateLed(uint32_t nowMs) {
   bool on;
   if (!imuConfigured) on = (nowMs / 100) % 2;          // Fast blink: no IMU.
   else if (!imuReady) on = (nowMs / 400) % 2;          // Slow blink: hold still, calibrating.
-  else if (buttons) on = true;                         // Lit while any button is held.
+  else if (pins) on = true;                            // Lit while any button is held.
   else on = !bleConnected && (nowMs % 1000) < 120;     // Flash once a second: waiting for Bluetooth.
   digitalWrite(kLedPin, on ? LOW : HIGH);
 }
@@ -379,7 +384,9 @@ void updateLed(uint32_t nowMs) {
 
 void setup() {
   recordBoot();
-  Serial.setTxBufferSize(1024);
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
+  Serial.setTxBufferSize(1024);  // Hardware CDC only.
+#endif
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);
   pinMode(kLedPin, OUTPUT);
@@ -391,7 +398,9 @@ void setup() {
     digitalWrite(kLedPin, HIGH);
     delay(120);
   }
-  for (int pin : kButtonPins) pinMode(pin, INPUT_PULLUP);
+  for (int gpio : kPinGpio) {
+    if (gpio >= 0) pinMode(gpio, INPUT_PULLUP);
+  }
   Wire.begin(kSda, kScl, 400000);
   Wire.setTimeOut(5);
   startBle();

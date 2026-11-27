@@ -25,12 +25,12 @@ import math
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from .accessibility import DesktopProbe, NoDesktopProbe
 from .button_gestures import ButtonGestures, GestureTiming
-from .controller import ControllerFrame, ControllerState
+from .controller import LEGACY_PINS, PIN_NAMES, ControllerFrame, ControllerState, pin_bit
 from .keys import KeyboardControlError
 from .mouse_output import MouseButton, MouseOutputError, MouseSink, Rect
 
@@ -49,6 +49,8 @@ ROLE_BITS = {
 # Every action a button can have: the logical ones plus simple one-shot actions.
 ROLES = (*ROLE_BITS, "pause_move", "middle_click", "escape", "back", "none")
 BUTTON_NAMES = {"GAZE": "top", "MOVE": "thumb", "LEFT": "index", "RIGHT": "middle", "SCROLL": "ring"}
+# Which XIAO pin each button is wired to (the original five-button grip); "none" = not wired.
+DEFAULT_PINS = dict(zip(("GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"), LEGACY_PINS, strict=True))
 DEFAULT_BUTTONS = {
     "GAZE": "escape_back",
     "MOVE": "toggle_move",
@@ -91,6 +93,10 @@ class MouseSettings:
     scroll_scale: float = 1.0     # Ring held: scroll pixels per pointer point the rotation would move.
     scroll_smoothing_s: float = 0.08  # Scroll motion is averaged over about this long (0: off).
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
+    pins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PINS))  # Button -> pin.
+    orient_forward: str = "+x"    # Sensor axis pointing forward (the roll axis) ...
+    orient_up: str = "+z"         # ... and up, when the controller is held normally. The rest of
+                                  # the code works in controller axes: X roll, Y pitch, Z twist.
     follow_gravity: bool = True   # Rolled: pitch (Y) and twist (Z) blend by the roll angle, so up /
                                   # down stays world up / down (see _world_rate).
     gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
@@ -105,6 +111,23 @@ class MouseSettings:
 
     def gesture_timing(self) -> GestureTiming:
         return GestureTiming(back_s=self.back_s, back_cancel_s=self.back_cancel_s, ring_tap_s=self.ring_tap_s)
+
+
+def orientation(forward: str, up: str) -> list[tuple[int, float]]:
+    """Controller axes (X forward / roll, Y left / pitch, Z up / twist) as signed sensor axes.
+
+    Left is up x forward, so the controller axes stay right-handed however the sensor is mounted.
+    """
+    f_index, f_sign = parse_axis(forward)
+    u_index, u_sign = parse_axis(up)
+    if f_index == u_index:
+        raise ValueError("forward and up must be different sensor axes")
+    f = [0.0, 0.0, 0.0]
+    u = [0.0, 0.0, 0.0]
+    f[f_index], u[u_index] = f_sign, u_sign
+    left = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]]
+    l_index = max(range(3), key=lambda axis: abs(left[axis]))
+    return [(f_index, f_sign), (l_index, math.copysign(1.0, left[l_index])), (u_index, u_sign)]
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -143,6 +166,8 @@ class MouseController:
         self.settings = settings or MouseSettings()
         self.clock = clock
         self._apply_axes()
+        self._apply_wiring()
+        self._last_rates: tuple[float, float, float] | None = None
         self._buttons = {**DEFAULT_BUTTONS, **(buttons or {})}
         self.auto_arm = auto_arm
         self._auto_pending = False                    # Controller just connected: auto-arm once.
@@ -222,6 +247,7 @@ class MouseController:
             self._release_all()
             self.settings = settings
             self._apply_axes()
+            self._apply_wiring()
             self._buttons = {**DEFAULT_BUTTONS, **buttons}
             if auto_arm and not self.auto_arm:
                 self._auto_pending = True  # Turning it on arms now if the controller is ready.
@@ -230,6 +256,32 @@ class MouseController:
             self._gestures = ButtonGestures(settings.gesture_timing())
             self._cancel_gestures()
             self._reset_motion()
+
+    def _apply_wiring(self) -> None:
+        """Pins to buttons and sensor axes to controller axes, from the settings."""
+        self._pin_bits = {
+            name: pin_bit(pin) for name, pin in self.settings.pins.items() if pin in PIN_NAMES
+        }
+        self._orient = orientation(self.settings.orient_forward, self.settings.orient_up)
+
+    def _wired(self, frame: ControllerFrame) -> ControllerFrame:
+        """The frame in controller terms: buttons from their pins, axes as forward / left / up."""
+        mask = frame.pin_mask
+        buttons = 0
+        for name, bit in BUTTON_BITS.items():
+            if mask & self._pin_bits.get(name, 0):
+                buttons |= bit
+        return replace(
+            frame,
+            buttons=buttons,
+            angle_mdeg=tuple(sign * frame.angle_mdeg[index] for index, sign in self._orient),
+            accel_mg=tuple(int(sign * frame.accel_mg[index]) for index, sign in self._orient),
+        )
+
+    def _oriented_rates(self, rates):
+        if rates is None:
+            return None
+        return tuple(sign * rates[index] for index, sign in self._orient)
 
     def _apply_axes(self) -> None:
         self._axis_x = parse_axis(self.settings.axis_x)
@@ -267,6 +319,7 @@ class MouseController:
             frame = self.controller.live_frame()
             if frame is None:
                 raise MouseControlError("Connect the controller first")
+            frame = self._wired(frame)
             if not frame.imu_ready:
                 raise MouseControlError("Hold the controller still until the gyro is calibrated")
             if frame.buttons:
@@ -298,6 +351,9 @@ class MouseController:
         now: float,
     ) -> None:
         with self._lock:
+            frame = self._wired(frame)
+            rates = self._oriented_rates(rates)
+            self._last_rates = rates
             previous_us = self._previous_device_us
             self._previous_device_us = frame.device_us
             dt = None
@@ -671,6 +727,8 @@ class MouseController:
                 "roll_deg": None if (roll := self.roll_deg()) is None else round(roll),
                 "menu": self._menu is not None,
                 "auto_arm": self.auto_arm,
+                "buttons_down": [name for name, bit in BUTTON_BITS.items() if self._previous_physical & bit],
+                "rates": None if self._last_rates is None else [round(rate, 1) for rate in self._last_rates],
                 "buttons": dict(self._buttons),
                 "settings": asdict(self.settings),
             }

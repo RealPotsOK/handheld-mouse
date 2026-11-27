@@ -66,6 +66,13 @@
            background: var(--card); color: var(--text); }
   .slider { display: flex; align-items: center; gap: 12px; }
   .slider output { min-width: 60px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .wizard { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px;
+            border: 1px dashed var(--line); border-radius: 10px; margin: 8px 0 4px; }
+  .wizard span { flex: 1 1 260px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+  .dot.down { background: var(--on); }
+  .pinrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .pinrow select { flex: 1 1 180px; }
   .axes { display: grid; grid-template-columns: 24px 1fr 64px; gap: 6px 10px; align-items: center;
           max-width: 420px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
   .axes .track { height: 8px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
@@ -124,6 +131,19 @@
   <section class="card">
     <h2>Settings</h2>
 
+    <h3>Wiring</h3>
+    <p class="muted small" style="margin:0 0 6px">Which pin each button is wired to. Press any button and its pin lights up here. To set one, select Detect next to it and press that button; or pick the pin yourself. Use “Not connected” for buttons your grip doesn't have.</p>
+    <div class="pills" id="pin-pills" style="margin: 0 0 6px"></div>
+    <div id="pin-fields"></div>
+
+    <h3>Sensor orientation</h3>
+    <p class="muted small" style="margin:0 0 6px">How the motion sensor sits in the grip, so roll, pitch and twist mean what they should. Use Detect orientation for a guided setup.</p>
+    <div class="field"><label for="orient_forward">Forward (roll axis)</label><select id="orient_forward"></select></div>
+    <div class="field"><label for="orient_up">Up when held normally</label><select id="orient_up"></select></div>
+    <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it to the right.</span>
+      <button id="wizard-go">Detect orientation</button><button id="wizard-cancel" hidden>Cancel</button></div>
+    <div class="small err" id="orient-error" hidden></div>
+
     <h3>Pointer axes</h3>
     <p class="muted small" style="margin:0 0 6px">Rotate the controller the way you want to move the pointer and watch which axis lights up. Pick the reversed option if the pointer goes the wrong way.</p>
     <div class="axes" id="axes"></div>
@@ -181,7 +201,12 @@
 <script>
   const $ = (id) => document.getElementById(id);
   const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
-  const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x"];
+  const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x", "orient_forward", "orient_up"];
+  const PIN_ORDER = ["D0", "D1", "D2", "D3", "D6", "D7", "D8", "D9", "D10"];
+  const SENSOR = { "+x": "Sensor +X", "-x": "Sensor −X", "+y": "Sensor +Y", "-y": "Sensor −Y", "+z": "Sensor +Z", "-z": "Sensor −Z" };
+  let lastState = null;   // The latest /api/state reply.
+  let detecting = null;   // { bit, baseline: Set of pins already down, until }
+  let wizard = null;      // { step: 1 | 2, samples, startAngles }
   const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_smoothing"];
   const FORMAT = {
     acceleration: (v) => Math.round(v * 100) + "%",
@@ -233,22 +258,143 @@
     setBadge($("link"), live ? "Connected" : c.link.charAt(0) + c.link.slice(1).toLowerCase(),
              live ? "on" : c.link === "FAULT" ? "bad" : "warn");
     $("port").textContent = live ? c.port || "" : c.last_error || c.port || "";
+    lastState = { controller: c, mouse: m };
     const labels = info ? info.labels.buttons : {};
+    const held = new Set(m.buttons_down || []);
     $("buttons").replaceChildren(...BUTTON_ORDER.map((bit) => {
       const pill = document.createElement("span");
-      pill.className = "pill" + (c.button_states[bit] ? " down" : "");
+      pill.className = "pill" + (held.has(bit) ? " down" : "");
       pill.textContent = labels[bit] || bit;
       return pill;
     }));
+    renderPins(live ? c.pins_down || [] : []);
+    if (wizard && wizard.samples && live && c.accel_g) {
+      wizard.samples.push(c.accel_g);
+      if (wizard.samples.length >= 12) finishStill();
+    }
     $("imu").textContent = !live ? "–" : c.imu_ready ? "Calibrated" : "Calibrating – hold still";
     $("rate").textContent = c.frame_rate_hz ? `${Math.round(c.frame_rate_hz)} Hz` : "–";
     $("roll").textContent = live && m.roll_deg !== null && m.roll_deg !== undefined
       ? `${m.roll_deg > 0 ? "+" : ""}${m.roll_deg}° (0° = held normally)` : "–";
-    renderAxes(c.gyro_dps);
+    renderAxes(m.rates);
+    for (const bit of BUTTON_ORDER) {
+      const button = $("detect_" + bit);
+      if (button) button.disabled = !live;
+    }
+    $("wizard-go").disabled = !live;
 
     $("arm").disabled = armed || !live || !m.available;
     $("disarm").disabled = !armed;
     $("recalibrate").disabled = armed || !live;
+  }
+
+  function renderPins(down) {
+    const pins = new Set(down);
+    $("pin-pills").replaceChildren(...PIN_ORDER.map((pin) =>
+      Object.assign(document.createElement("span"), { className: "pill" + (pins.has(pin) ? " down" : ""), textContent: pin })));
+    if (!info) return;
+    for (const bit of BUTTON_ORDER) {
+      const select = $("pin_" + bit);
+      $("pinlive_" + bit).className = "dot" + (pins.has(select.value) ? " down" : "");
+    }
+    if (!detecting) return;
+    const fresh = down.filter((pin) => !detecting.baseline.has(pin));
+    if (fresh.length) {
+      $("pin_" + detecting.bit).value = fresh[0];
+      finishDetect(`${info.labels.buttons[detecting.bit]} is on ${fresh[0]}.`);
+      changed();
+    } else if (Date.now() > detecting.until) {
+      finishDetect("Nothing pressed: try Detect again.");
+    } else {
+      for (const pin of [...detecting.baseline]) if (!pins.has(pin)) detecting.baseline.delete(pin);
+    }
+  }
+
+  function startDetect(bit) {
+    const down = lastState ? lastState.controller.pins_down || [] : [];
+    detecting = { bit, baseline: new Set(down), until: Date.now() + 10000 };
+    for (const other of BUTTON_ORDER) $("detect_" + other).textContent = other === bit ? "Press it now…" : "Detect";
+  }
+
+  function finishDetect(message) {
+    if (!detecting) return;
+    $("detect_" + detecting.bit).textContent = "Detect";
+    $("detect-note_" + detecting.bit).textContent = message;
+    detecting = null;
+  }
+
+  // ---- Orientation wizard ------------------------------------------------------------------
+  function wizardText(text, error) {
+    $("wizard-text").textContent = text;
+    $("orient-error").hidden = !error;
+    $("orient-error").textContent = error || "";
+  }
+
+  function wizardGo() {
+    if (!wizard) {
+      wizard = { step: 1 };
+      wizardText("Step 1 of 2: hold the controller the way you normally hold it, keep it still, then select Capture.");
+      $("wizard-go").textContent = "Capture";
+      $("wizard-cancel").hidden = false;
+    } else if (wizard.step === 1) {
+      wizard.samples = [];  // Filled by render(), then finishStill().
+      $("wizard-go").disabled = true;
+      wizardText("Hold still…");
+    } else {
+      finishRoll();
+    }
+  }
+
+  function strongest(values, skip) {
+    let best = -1;
+    values.forEach((value, index) => {
+      if (index !== skip && (best < 0 || Math.abs(value) > Math.abs(values[best]))) best = index;
+    });
+    return best;
+  }
+  const axisName = (index, value) => (value < 0 ? "-" : "+") + "xyz"[index];
+
+  function finishStill() {
+    const mean = [0, 1, 2].map((axis) => wizard.samples.reduce((sum, a) => sum + a[axis], 0) / wizard.samples.length);
+    wizard.samples = null;
+    $("wizard-go").disabled = false;
+    const up = strongest(mean);
+    if (Math.abs(mean[up]) < 0.75) {
+      wizardText("Step 1 of 2: hold it the way you normally do and keep it still, then select Capture.",
+                 "It was moving or tilted between two axes; try again.");
+      return;
+    }
+    wizard.up = axisName(up, mean[up]);
+    wizard.upIndex = up;
+    wizard.step = 2;
+    wizard.startAngles = lastState.controller.angle_deg;
+    $("wizard-go").textContent = "Done";
+    wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.");
+  }
+
+  function finishRoll() {
+    const now = lastState.controller.angle_deg;
+    const turned = now.map((value, axis) => value - wizard.startAngles[axis]);
+    const forward = strongest(turned, wizard.upIndex);
+    if (Math.abs(turned[forward]) < 20) {
+      wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.",
+                 `It only turned ${Math.round(Math.abs(turned[forward]))}°; roll it further.`);
+      return;
+    }
+    $("orient_forward").value = axisName(forward, turned[forward]);
+    $("orient_up").value = wizard.up;
+    const result = `Forward is ${SENSOR[$("orient_forward").value]}, up is ${SENSOR[wizard.up]}. Select Save to keep it.`;
+    cancelWizard();
+    wizardText(result);
+    changed();
+  }
+
+  function cancelWizard() {
+    wizard = null;
+    $("wizard-go").textContent = "Detect orientation";
+    $("wizard-go").disabled = false;
+    $("wizard-cancel").hidden = true;
+    wizardText("Two steps: hold it normally, then roll it to the right.");
   }
 
   function renderAxes(rates) {
@@ -306,6 +452,21 @@
     options($("axis_yaw"), Object.entries(axes));
     options($("scroll_axis_y"), Object.entries(axes));
     options($("scroll_axis_x"), Object.entries(axes));
+    options($("orient_forward"), Object.entries(SENSOR));
+    options($("orient_up"), Object.entries(SENSOR));
+    $("pin-fields").replaceChildren(...BUTTON_ORDER.map((bit) => {
+      const field = Object.assign(document.createElement("div"), { className: "field" });
+      const select = Object.assign(document.createElement("select"), { id: "pin_" + bit });
+      const label = Object.assign(document.createElement("label"), { textContent: buttons[bit], htmlFor: "pin_" + bit });
+      options(select, Object.entries(info.labels.pins));
+      const detect = Object.assign(document.createElement("button"), { id: "detect_" + bit, textContent: "Detect", type: "button" });
+      detect.onclick = () => startDetect(bit);
+      const row = Object.assign(document.createElement("div"), { className: "pinrow" });
+      row.append(Object.assign(document.createElement("span"), { id: "pinlive_" + bit, className: "dot", title: "Lit while this pin is held" }), select, detect);
+      const note = Object.assign(document.createElement("span"), { id: "detect-note_" + bit, className: "hint muted small" });
+      field.append(label, row, note);
+      return field;
+    }));
     $("button-fields").replaceChildren(...BUTTON_ORDER.map((bit) => {
       const field = Object.assign(document.createElement("div"), { className: "field" });
       const label = Object.assign(document.createElement("label"), { textContent: buttons[bit] });
@@ -315,7 +476,7 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, input[type=range], #auto_arm, #follow_gravity, #button-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity, #button-fields select, #pin-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
@@ -323,6 +484,7 @@
     for (const key of AXIS_FIELDS) $(key).value = s[key];
     for (const key of SLIDERS) $(key).value = s[key];
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
+    for (const bit of BUTTON_ORDER) $("pin_" + bit).value = s.pins[bit];
     $("auto_arm").checked = s.auto_arm;
     $("follow_gravity").checked = s.follow_gravity;
     updateOutputs();
@@ -333,6 +495,7 @@
       ...Object.fromEntries(AXIS_FIELDS.map((key) => [key, $(key).value])),
       ...Object.fromEntries(SLIDERS.map((key) => [key, Number($(key).value)])),
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
+      pins: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("pin_" + bit).value])),
       auto_arm: $("auto_arm").checked,
       follow_gravity: $("follow_gravity").checked,
     };
@@ -354,9 +517,10 @@
   function changed() {
     updateOutputs();
     dirty = canonical(readForm()) !== canonical(info.settings);
-    $("save").disabled = !dirty;
-    $("save-status").textContent = dirty ? "Unsaved changes" : "";
-    $("save-status").className = "small muted";
+    const clash = $("orient_forward").value[1] === $("orient_up").value[1];
+    $("save").disabled = !dirty || clash;
+    $("save-status").textContent = clash ? "Forward and up must be different sensor axes" : dirty ? "Unsaved changes" : "";
+    $("save-status").className = "small " + (clash ? "err" : "muted");
   }
 
   function renderControls(s) {
@@ -422,8 +586,15 @@
   $("defaults").onclick = () => { fillForm(info.defaults); changed(); };
   window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault(); });
 
-  loadSettings().then(refresh);
-  setInterval(refresh, 200);
+  $("wizard-go").onclick = wizardGo;
+  $("wizard-cancel").onclick = cancelWizard;
+  // Poll 5 times a second, or 20 while waiting for a button press or capturing the orientation,
+  // so a quick tap is not missed.
+  async function poll() {
+    await refresh();
+    setTimeout(poll, detecting || (wizard && wizard.samples) ? 50 : 200);
+  }
+  loadSettings().then(poll);
 </script>
 </body>
 </html>

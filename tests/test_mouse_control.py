@@ -99,7 +99,7 @@ class Rig:
         self.angle = [0.0, 0.0, 0.0]
         self.gravity = [0.0, 0.0, 1.0]  # Sensor frame, in g; turns as the handle rotates.
 
-    def frame(self, buttons=0, rate=(0, 0, 0), imu_ready=True, linear_g=(0, 0, 0)):
+    def frame(self, buttons=0, rate=(0, 0, 0), imu_ready=True, linear_g=(0, 0, 0), pins=None):
         self.now += 0.005
         self.sequence += 1
         for axis in range(3):
@@ -115,6 +115,7 @@ class Rig:
                 device_us=self.sequence * 5000,
                 angle_mdeg=tuple(round(value) for value in self.angle),
                 accel_mg=tuple(round(value * 1000) for value in accel),
+                pins=pins,
             )
         )
 
@@ -737,3 +738,70 @@ def test_arming_while_lying_on_its_side_does_not_reverse_up_and_down():
     rig.run(40, rate=(0, 40, 0))  # Pitch down moves the pointer down, as held normally.
     assert rig.sink.y - 400 == pytest.approx(upright, abs=3)
 
+
+D = {name: 1 << int(name[1:]) for name in ("D0", "D1", "D2", "D3", "D6", "D7", "D8", "D9", "D10")}
+
+
+def test_buttons_follow_the_pins_they_are_wired_to():
+    # A new grip: thumb toggle on D2, index (left click) on D3, middle on D1, top and ring unwired.
+    pins = {"MOVE": "D2", "LEFT": "D3", "RIGHT": "D1", "GAZE": "none", "SCROLL": "none"}
+    rig = Rig(MouseSettings(follow_gravity=False, pins=pins))
+    rig.run(3, pins=D["D6"])  # An unwired pin held (e.g. a wheel encoder at rest): still arms.
+    rig.mouse.arm()
+    rig.run(4, pins=D["D6"] | D["D2"])  # Thumb on D2 toggles movement.
+    rig.run(4, pins=D["D6"])
+    assert rig.mouse.snapshot()["moving"]
+    rig.run(4, pins=D["D3"])
+    rig.run(4, pins=0)
+    rig.run(4, pins=D["D1"])
+    rig.run(4, pins=0)
+    assert [event for event in rig.sink.events if event[0] in ("down", "up")] == [
+        ("down", "left", 1), ("up", "left", 1), ("down", "right", 1), ("up", "right", 1)]
+    rig.run(4, pins=D["D10"] | D["D0"] | D["D7"])  # The old grip's pins do nothing now.
+    rig.run(4, pins=0)
+    assert len([event for event in rig.sink.events if event[0] == "down"]) == 2 and rig.keys.taps == []
+
+
+def test_buttons_down_shows_the_mapped_buttons():
+    rig = Rig(MouseSettings(follow_gravity=False, pins={"LEFT": "D3"})).armed()
+    rig.run(4, pins=D["D3"])
+    assert rig.mouse.snapshot()["buttons_down"] == ["LEFT"]
+
+
+def mounted(forward, up, sensor_up, settings=None):
+    """A rig whose sensor is mounted rotated: sensor_up is what the accelerometer reads held normally."""
+    settings = settings or MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False)
+    settings.orient_forward, settings.orient_up = forward, up
+    rig = Rig(settings)
+    rig.gravity = list(sensor_up)
+    rig.mouse.configure(settings, {}, auto_arm=False)
+    return rig.armed()
+
+
+def test_a_rotated_sensor_is_mapped_back_to_roll_pitch_and_twist():
+    plain = pointer_travel((40, 0, 0), settings=FLAT)[0]  # Normal mounting: roll right moves right.
+    # Sensor turned so its +Y points forward and its -X points up. Left = up x forward = -Z.
+    rig = mounted("+y", "-x", (-1, 0, 0))
+    toggle_on(rig)
+    rig.run(40, rate=(0, 40, 0))  # Rolling right turns about the sensor's Y ...
+    assert rig.sink.x - 500 == pytest.approx(plain, abs=2) and rig.sink.y == 400  # ... moves right.
+    rig.run(40, rate=(0, 0, -40))  # Pitching nose-down turns about the sensor's -Z: moves down.
+    assert rig.sink.y - 400 == pytest.approx(plain, abs=2)
+    assert rig.mouse.snapshot()["rates"] == [0.0, 40.0, 0.0]  # Controller axes: pitch.
+
+
+def test_follow_gravity_works_with_a_rotated_sensor():
+    settings = MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=True)
+    rig = mounted("+y", "-x", (-1, 0, 0), settings)
+    assert rig.mouse.roll_deg() == pytest.approx(0, abs=2)  # Held normally: not rolled.
+    rig.run(100, rate=(0, 180, 0))  # Roll right 90 degrees (about the sensor's Y).
+    rig.run(20)
+    assert rig.mouse.roll_deg() == pytest.approx(90, abs=3)
+    toggle_on(rig)
+    rig.run(40, rate=(40, 0, 0))  # Controller twist is the sensor's -X: now it moves up / down.
+    assert abs(rig.sink.y - 400) > 20
+
+
+def test_forward_and_up_must_be_different_axes():
+    with pytest.raises(ValueError):
+        Rig(MouseSettings(orient_forward="+x", orient_up="-x"))
