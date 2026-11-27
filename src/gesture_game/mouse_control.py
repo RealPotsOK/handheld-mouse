@@ -141,6 +141,52 @@ def measured_orientation(roll_axis, up) -> list[list[float]]:
     return [forward, _cross(up, forward), up]
 
 
+class RollCapture:
+    """The gyro while the wrist rolls back and forth, for finding the axis it rolls about.
+
+    Every frame adds its rotation rate to a 3x3 moment sum, so the fit uses the whole gesture: the
+    small pitches and twists a hand makes along the way average out instead of tilting the axis,
+    as one end point would. The first turn past FIRST_TURN_DEG says which way is rolling right."""
+
+    FIRST_TURN_DEG = 15.0
+
+    def __init__(self) -> None:
+        self.moment = [[0.0] * 3 for _ in range(3)]
+        self.frames = 0
+        self.start: tuple[int, int, int] | None = None
+        self.first: list[float] | None = None  # Turn (deg, sensor axes) when it first passed 15°.
+
+    def add(self, rates, angle_mdeg) -> None:
+        if self.start is None:
+            self.start = tuple(angle_mdeg)
+        if rates is not None:
+            for i in range(3):
+                for j in range(3):
+                    self.moment[i][j] += rates[i] * rates[j]
+            self.frames += 1
+        if self.first is None:
+            turned = [(now - then) / 1000 for now, then in zip(angle_mdeg, self.start, strict=True)]
+            if math.sqrt(sum(value * value for value in turned)) >= self.FIRST_TURN_DEG:
+                self.first = turned
+
+
+def fit_roll_axis(moment, first) -> tuple[list[float], float]:
+    """The main rotation axis of a recorded roll (unit, sensor axes, signed so rolling right is +),
+    and how much the hand also turned other ways (RMS rate off the axis / along it)."""
+    if first is None:
+        raise ValueError("It didn't roll far enough: roll right at least 20°, then left, a few times.")
+    axis = _unit(first)
+    for _ in range(100):  # Power iteration from the first turn, which is already close.
+        axis = _unit([sum(moment[i][j] * axis[j] for j in range(3)) for i in range(3)])
+    along = sum(axis[i] * moment[i][j] * axis[j] for i in range(3) for j in range(3))
+    if along <= 0:
+        raise ValueError("No rotation was recorded; try again.")
+    if sum(a * f for a, f in zip(axis, first, strict=True)) < 0:
+        axis = [-value for value in axis]
+    off = max(0.0, sum(moment[i][i] for i in range(3)) - along)
+    return axis, math.sqrt(off / along)
+
+
 def orientation(forward: str, up: str) -> list[list[float]]:
     """Controller axes (X forward / roll, Y left / pitch, Z up / twist) as rows in sensor axes.
 
@@ -202,6 +248,7 @@ class MouseController:
         self._gestures = ButtonGestures(self.settings.gesture_timing())
         self._ring_angles: tuple[int, int, int] | None = None  # Gyro angles when the ring went down.
         self._gravity: list[float] | None = None      # Up direction in sensor axes (unit vector).
+        self._roll_capture: RollCapture | None = None  # Recording a roll for the orientation wizard.
         # Held normally, Z points up (the accelerometer reads +1 g on Z). This is fixed on purpose:
         # taking it from how the controller lay when it armed (often on its side on a desk) could
         # call it upside down and reverse up / down.
@@ -378,6 +425,8 @@ class MouseController:
         now: float,
     ) -> None:
         with self._lock:
+            if self._roll_capture is not None:
+                self._roll_capture.add(rates, frame.angle_mdeg)  # Sensor axes, before orientation.
             frame = self._wired(frame)
             rates = self._oriented_rates(rates)
             self._last_rates = rates
@@ -735,6 +784,24 @@ class MouseController:
                     self.sink.button(name, False, x, y, 1)
                 except MouseOutputError as error:
                     self._error = str(error)
+
+    def start_roll_capture(self) -> None:
+        with self._lock:
+            self._roll_capture = RollCapture()
+
+    def finish_roll_capture(self, up) -> dict[str, Any]:
+        """Orientation from the roll recorded since start_roll_capture and the still accelerometer
+        reading `up`. Raises ValueError (with a message for the page) if it can't be measured."""
+        with self._lock:
+            capture, self._roll_capture = self._roll_capture, None
+        if capture is None:
+            raise ValueError("No roll was being recorded; start again.")
+        axis, spread = fit_roll_axis(capture.moment, capture.first)
+        if abs(sum(a * u for a, u in zip(axis, _unit(up), strict=True))) > 0.9:
+            raise ValueError("That turned about the up axis (a twist), not a roll; try again.")
+        matrix = measured_orientation(axis, up)
+        return {"matrix": [[round(value, 4) for value in row] for row in matrix],
+                "spread": round(spread, 3), "frames": capture.frames}
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:

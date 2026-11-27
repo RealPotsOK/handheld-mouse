@@ -140,7 +140,7 @@
     <p class="muted small" style="margin:0 0 6px">How the motion sensor sits in the grip, so roll, pitch and twist mean what they should. Use Detect orientation for a guided setup.</p>
     <div class="field"><label for="orient_forward">Forward (roll axis)</label><select id="orient_forward"></select></div>
     <div class="field"><label for="orient_up">Up when held normally</label><select id="orient_up"></select></div>
-    <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it to the right.</span>
+    <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it right and left a few times.</span>
       <button id="wizard-go">Detect orientation</button><button id="wizard-cancel" hidden>Cancel</button></div>
     <div class="small err" id="orient-error" hidden></div>
     <div class="small muted" id="orient-note"></div>
@@ -207,7 +207,7 @@
   const SENSOR = { "+x": "Sensor +X", "-x": "Sensor −X", "+y": "Sensor +Y", "-y": "Sensor −Y", "+z": "Sensor +Z", "-z": "Sensor −Z" };
   let lastState = null;   // The latest /api/state reply.
   let detecting = null;   // { bit, baseline: Set of pins already down, until }
-  let wizard = null;      // { step: 1 | 2, samples, startAngles }
+  let wizard = null;      // { step: 1 | 2, samples, upVector }
   let orientMatrix = null;  // Measured orientation (rows forward / left / up in sensor axes), or null.
   const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_smoothing"];
   const FORMAT = {
@@ -370,35 +370,52 @@
     wizard.upIndex = up;
     wizard.upVector = mean;
     wizard.step = 2;
-    wizard.startAngles = lastState.controller.angle_deg;
     $("wizard-go").textContent = "Done";
-    wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.");
+    startRoll();
   }
 
-  function finishRoll() {
-    const now = lastState.controller.angle_deg;
-    const turned = now.map((value, axis) => value - wizard.startAngles[axis]);
-    const forward = strongest(turned, wizard.upIndex);
-    const size = Math.hypot(...turned);
-    if (size < 20) {
-      wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.",
-                 `It only turned ${Math.round(Math.abs(turned[forward]))}°; roll it further.`);
+  async function startRoll() {
+    const response = await fetch("/api/orientation/roll/start", { method: "POST" });
+    if (!response.ok) {
+      cancelWizard();
+      wizardText("Two steps: hold it normally, then roll it to the right.", "Could not start recording the roll.");
       return;
     }
-    // Keep the exact axis the wrist rolled about (usually tilted from every sensor axis, since the
-    // forearm and the grip are at an angle): a pure wrist roll then moves the pointer straight across.
-    const f = turned.map((value) => value / size);
-    const along = wizard.upVector.reduce((sum, value, axis) => sum + value * f[axis], 0);
-    const upRaw = wizard.upVector.map((value, axis) => value - along * f[axis]);
-    const upSize = Math.hypot(...upRaw);
-    const u = upRaw.map((value) => value / upSize);
-    const left = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]];
-    orientMatrix = [f, left, u].map((row) => row.map((value) => Math.round(value * 1e4) / 1e4));
-    $("orient_forward").value = axisName(forward, turned[forward]);
+    wizardText("Step 2 of 2: roll right, then left, back and forth 3 or 4 times over your whole range, the way you roll to move the pointer (only roll), then select Done.");
+  }
+
+  async function finishRoll() {
+    $("wizard-go").disabled = true;
+    let reply = null, error = null;
+    try {
+      const response = await fetch("/api/orientation/roll/finish", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ up: wizard.upVector }),
+      });
+      reply = await response.json();
+      if (!response.ok) error = typeof reply.detail === "string" ? reply.detail : "Could not measure it.";
+    } catch (failure) {
+      error = "Could not reach the app: " + failure;
+    }
+    $("wizard-go").disabled = false;
+    if (error) {
+      wizardText("Step 2 of 2: roll right, then left, back and forth 3 or 4 times over your whole range, the way you roll to move the pointer (only roll), then select Done.", error);
+      startRoll();  // Record a fresh roll.
+      return;
+    }
+    // The exact axis the wrist rolls about, fitted over the whole back-and-forth roll (usually
+    // tilted from every sensor axis, since the forearm and the grip are at an angle).
+    orientMatrix = reply.matrix;
+    const [f, , u] = orientMatrix;
+    const forward = strongest(f);
+    $("orient_forward").value = axisName(forward, f[forward]);
     const upIndex = strongest(u, forward);
     $("orient_up").value = axisName(upIndex, u[upIndex]);
     cancelWizard();
-    wizardText("Measured. Select Save to keep it.");
+    const wobble = Math.round(reply.spread * 100);
+    wizardText(wobble > 30
+      ? `Measured, but the hand also turned other ways by about ${wobble}% of the roll; for the straightest path try again, rolling only.`
+      : `Measured (other turning: ${wobble}% of the roll). Select Save to keep it.`);
     changed();
   }
 
@@ -407,7 +424,7 @@
     $("wizard-go").textContent = "Detect orientation";
     $("wizard-go").disabled = false;
     $("wizard-cancel").hidden = true;
-    wizardText("Two steps: hold it normally, then roll it to the right.");
+    wizardText("Two steps: hold it normally, then roll it right and left a few times.");
   }
 
   function renderAxes(rates) {

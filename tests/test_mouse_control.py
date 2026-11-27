@@ -849,3 +849,62 @@ def test_measured_orientation_is_square_and_right_handed():
     left = [m[2][1] * m[0][2] - m[2][2] * m[0][1], m[2][2] * m[0][0] - m[2][0] * m[0][2],
             m[2][0] * m[0][1] - m[2][1] * m[0][0]]
     assert left == pytest.approx(m[1])  # left = up x forward
+
+
+def record_roll(axis, wobble=0.0, cycles=3, frames_per_cycle=200, dt=0.005):
+    """A back-and-forth roll (right first, ±40°) about `axis`, plus uncorrelated pitch / twist
+    wobble of `wobble` times the roll rate; returns the RollCapture."""
+    from gesture_game.mouse_control import RollCapture, _cross, _unit
+
+    n = _unit(axis)
+    p1 = _unit(_cross(n, (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0)))
+    p2 = _cross(n, p1)
+    capture, angles = RollCapture(), [0.0, 0.0, 0.0]
+    peak = 40 * 2 * math.pi / (frames_per_cycle * dt)  # deg/s for a ±40° sine sweep.
+    for k in range(cycles * frames_per_cycle):
+        t = 2 * math.pi * k / frames_per_cycle
+        roll = peak * math.cos(t)
+        a, b = wobble * peak * math.sin(2.3 * t), wobble * peak * math.cos(3.1 * t + 0.4)
+        rate = [roll * n[i] + a * p1[i] + b * p2[i] for i in range(3)]
+        capture.add(rate, tuple(round(value * 1000) for value in angles))
+        angles = [angle + r * dt for angle, r in zip(angles, rate)]
+    return capture
+
+
+def test_the_roll_axis_is_fitted_over_the_whole_back_and_forth_roll():
+    from gesture_game.mouse_control import fit_roll_axis
+
+    true = (0.0536, -0.5702, -0.8198)
+    axis, spread = fit_roll_axis(*vars_of(record_roll(true, wobble=0.25)))
+    error = math.degrees(math.acos(min(1.0, sum(a * t for a, t in zip(axis, true)))))
+    assert error < 1.5  # Signed: rolling right first is +.
+    assert 0.3 < spread < 0.4  # Two wobbles of 25 % each: sqrt(2) x 0.25.
+
+    axis, spread = fit_roll_axis(*vars_of(record_roll(true)))
+    assert sum(a * t for a, t in zip(axis, true)) > 0.9999 and spread < 0.01
+
+
+def vars_of(capture):
+    return capture.moment, capture.first
+
+
+def test_too_small_a_roll_is_refused():
+    from gesture_game.mouse_control import RollCapture, fit_roll_axis
+
+    capture = RollCapture()
+    for k in range(50):
+        capture.add((20.0, 0.0, 0.0), (k * 100, 0, 0))  # 5° in all.
+    with pytest.raises(ValueError, match="roll right"):
+        fit_roll_axis(capture.moment, capture.first)
+
+
+def test_the_controller_records_a_roll_for_the_page():
+    rig = Rig(MouseSettings(follow_gravity=False))
+    rig.mouse.start_roll_capture()
+    for _ in range(100):
+        rig.frame(rate=(0.0, 0.0, -100.0))  # Rolling about sensor -Z, 50° in all.
+    reply = rig.mouse.finish_roll_capture((1.0, 0.0, 0.0))
+    forward, _left, up = reply["matrix"]
+    assert forward == [0.0, 0.0, -1.0] and up == [1.0, 0.0, 0.0] and reply["spread"] == 0.0
+    with pytest.raises(ValueError, match="start again"):
+        rig.mouse.finish_roll_capture((1.0, 0.0, 0.0))

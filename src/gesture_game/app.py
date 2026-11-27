@@ -17,7 +17,7 @@ from typing import Any
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from .accessibility import create_desktop_probe
 from .config import Settings
@@ -72,6 +72,10 @@ def env_defaults(config: Settings) -> ControllerSettings:
         )
     except ValidationError:
         return ControllerSettings()
+
+
+class StillReading(BaseModel):
+    up: tuple[float, float, float]  # Accelerometer (g, sensor axes) held still the normal way.
 
 
 def create_app(
@@ -170,6 +174,18 @@ def create_app(
         mouse.configure(new.mouse_settings(), new.buttons, new.auto_arm)
         current["settings"], current["load_error"] = new, None
         return settings_reply()
+
+    @app.post("/api/orientation/roll/start", dependencies=[Depends(require_local)])
+    async def roll_start():
+        mouse.start_roll_capture()
+        return {"ok": True}
+
+    @app.post("/api/orientation/roll/finish", dependencies=[Depends(require_local)])
+    async def roll_finish(still: StillReading):
+        try:
+            return mouse.finish_roll_capture(still.up)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
 
     @app.post("/api/controller/recalibrate")
     async def recalibrate():
