@@ -140,10 +140,9 @@
     <p class="muted small" style="margin:0 0 6px">How the motion sensor sits in the grip, so roll, pitch and twist mean what they should. Use Detect orientation for a guided setup.</p>
     <div class="field"><label for="orient_forward">Forward (roll axis)</label><select id="orient_forward"></select></div>
     <div class="field"><label for="orient_up">Up when held normally</label><select id="orient_up"></select></div>
-    <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it right and left a few times.</span>
+    <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it to the right.</span>
       <button id="wizard-go">Detect orientation</button><button id="wizard-cancel" hidden>Cancel</button></div>
     <div class="small err" id="orient-error" hidden></div>
-    <div class="small muted" id="orient-note"></div>
 
     <h3>Pointer axes</h3>
     <p class="muted small" style="margin:0 0 6px">Rotate the controller the way you want to move the pointer and watch which axis lights up. Pick the reversed option if the pointer goes the wrong way.</p>
@@ -207,8 +206,7 @@
   const SENSOR = { "+x": "Sensor +X", "-x": "Sensor −X", "+y": "Sensor +Y", "-y": "Sensor −Y", "+z": "Sensor +Z", "-z": "Sensor −Z" };
   let lastState = null;   // The latest /api/state reply.
   let detecting = null;   // { bit, baseline: Set of pins already down, until }
-  let wizard = null;      // { step: 1 | 2, samples, upVector }
-  let orientMatrix = null;  // Measured orientation (rows forward / left / up in sensor axes), or null.
+  let wizard = null;      // { step: 1 | 2, samples, startAngles }
   const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_smoothing"];
   const FORMAT = {
     acceleration: (v) => Math.round(v * 100) + "%",
@@ -368,54 +366,26 @@
     }
     wizard.up = axisName(up, mean[up]);
     wizard.upIndex = up;
-    wizard.upVector = mean;
     wizard.step = 2;
+    wizard.startAngles = lastState.controller.angle_deg;
     $("wizard-go").textContent = "Done";
-    startRoll();
+    wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.");
   }
 
-  async function startRoll() {
-    const response = await fetch("/api/orientation/roll/start", { method: "POST" });
-    if (!response.ok) {
-      cancelWizard();
-      wizardText("Two steps: hold it normally, then roll it to the right.", "Could not start recording the roll.");
+  function finishRoll() {
+    const now = lastState.controller.angle_deg;
+    const turned = now.map((value, axis) => value - wizard.startAngles[axis]);
+    const forward = strongest(turned, wizard.upIndex);
+    if (Math.abs(turned[forward]) < 20) {
+      wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.",
+                 `It only turned ${Math.round(Math.abs(turned[forward]))}°; roll it further.`);
       return;
     }
-    wizardText("Step 2 of 2: roll right, then left, back and forth 3 or 4 times over your whole range, the way you roll to move the pointer (only roll), then select Done.");
-  }
-
-  async function finishRoll() {
-    $("wizard-go").disabled = true;
-    let reply = null, error = null;
-    try {
-      const response = await fetch("/api/orientation/roll/finish", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ up: wizard.upVector }),
-      });
-      reply = await response.json();
-      if (!response.ok) error = typeof reply.detail === "string" ? reply.detail : "Could not measure it.";
-    } catch (failure) {
-      error = "Could not reach the app: " + failure;
-    }
-    $("wizard-go").disabled = false;
-    if (error) {
-      wizardText("Step 2 of 2: roll right, then left, back and forth 3 or 4 times over your whole range, the way you roll to move the pointer (only roll), then select Done.", error);
-      startRoll();  // Record a fresh roll.
-      return;
-    }
-    // The exact axis the wrist rolls about, fitted over the whole back-and-forth roll (usually
-    // tilted from every sensor axis, since the forearm and the grip are at an angle).
-    orientMatrix = reply.matrix;
-    const [f, , u] = orientMatrix;
-    const forward = strongest(f);
-    $("orient_forward").value = axisName(forward, f[forward]);
-    const upIndex = strongest(u, forward);
-    $("orient_up").value = axisName(upIndex, u[upIndex]);
+    $("orient_forward").value = axisName(forward, turned[forward]);
+    $("orient_up").value = wizard.up;
+    const result = `Forward is ${SENSOR[$("orient_forward").value]}, up is ${SENSOR[wizard.up]}. Select Save to keep it.`;
     cancelWizard();
-    const wobble = Math.round(reply.spread * 100);
-    wizardText(wobble > 30
-      ? `Measured, but the hand also turned other ways by about ${wobble}% of the roll; for the straightest path try again, rolling only.`
-      : `Measured (other turning: ${wobble}% of the roll). Select Save to keep it.`);
+    wizardText(result);
     changed();
   }
 
@@ -424,7 +394,7 @@
     $("wizard-go").textContent = "Detect orientation";
     $("wizard-go").disabled = false;
     $("wizard-cancel").hidden = true;
-    wizardText("Two steps: hold it normally, then roll it right and left a few times.");
+    wizardText("Two steps: hold it normally, then roll it to the right.");
   }
 
   function renderAxes(rates) {
@@ -506,7 +476,6 @@
       field.append(label, select);
       return field;
     }));
-    for (const id of ["orient_forward", "orient_up"]) $(id).addEventListener("input", () => { orientMatrix = null; });
     document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity, #button-fields select, #pin-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
@@ -516,8 +485,6 @@
     for (const key of SLIDERS) $(key).value = s[key];
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
     for (const bit of BUTTON_ORDER) $("pin_" + bit).value = s.pins[bit];
-    orientMatrix = s.orient_matrix || null;
-    showOrientNote();
     $("auto_arm").checked = s.auto_arm;
     $("follow_gravity").checked = s.follow_gravity;
     updateOutputs();
@@ -529,7 +496,6 @@
       ...Object.fromEntries(SLIDERS.map((key) => [key, Number($(key).value)])),
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
       pins: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("pin_" + bit).value])),
-      orient_matrix: orientMatrix,
       auto_arm: $("auto_arm").checked,
       follow_gravity: $("follow_gravity").checked,
     };
@@ -548,20 +514,8 @@
     return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
   }
 
-  function showOrientNote() {
-    if (!orientMatrix) {
-      $("orient-note").textContent = "";
-      return;
-    }
-    const f = orientMatrix[0], i = strongest(f);
-    const tilt = Math.round(Math.acos(Math.min(1, Math.abs(f[i]))) * 180 / Math.PI);
-    $("orient-note").textContent = `Measured from your wrist: the roll axis is ${tilt}° off ${SENSOR[axisName(i, f[i])]}. ` +
-      "Picking the axes above by hand replaces it with plain sensor axes.";
-  }
-
   function changed() {
     updateOutputs();
-    showOrientNote();
     dirty = canonical(readForm()) !== canonical(info.settings);
     const clash = $("orient_forward").value[1] === $("orient_up").value[1];
     $("save").disabled = !dirty || clash;
