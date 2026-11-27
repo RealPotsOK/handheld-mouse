@@ -25,6 +25,26 @@
   h1 { font-size: 22px; margin: 0 0 4px; }
   h3 { font-size: 15px; margin: 22px 0 10px; }
   h3:first-of-type { margin-top: 4px; }
+  /* Collapsible settings groups. */
+  details.group { border-top: 1px solid var(--line); }
+  details.group:last-of-type { border-bottom: 1px solid var(--line); }
+  details.group > summary { font-weight: 650; padding: 11px 0; cursor: pointer; list-style: none;
+                            display: flex; align-items: center; gap: 8px; }
+  details > summary::-webkit-details-marker { display: none; }
+  details.group > summary::before, details.fold > summary::before { content: "▸"; color: var(--muted);
+                            display: inline-block; width: 12px; transition: transform .12s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details.group[open] { padding-bottom: 12px; }
+  details.fold > summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+  details.fold > summary h2 { margin: 0; }
+  details.fold[open] > summary { margin-bottom: 12px; }
+  .dirty-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .dirty-dot[hidden] { display: none; }
+  .fold-tools { text-align: right; margin: -6px 0 4px; font-size: 13px; color: var(--muted); }
+  button.link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit;
+                text-decoration: underline; cursor: pointer; }
+  .card .actions.sticky { position: sticky; bottom: 0; background: var(--card); padding: 12px 0 4px;
+                          margin-bottom: -4px; z-index: 1; }
   .sub { color: var(--muted); margin: 0 0 24px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
           padding: 18px 20px; margin-bottom: 16px; }
@@ -126,27 +146,29 @@
   </section>
 
   <section class="card">
-    <h2>Controls</h2>
+    <details class="fold" data-key="controls"><summary><h2>Controls</h2></summary>
     <table id="controls"></table>
+    </details>
   </section>
 
   <section class="card">
     <h2>Settings</h2>
 
-    <h3>Wiring</h3>
+    <div class="fold-tools"><button class="link" id="expand-all">Expand all</button> · <button class="link" id="collapse-all">Collapse all</button></div>
+    <details class="group" data-key="wiring"><summary>Wiring<span class="dirty-dot" hidden></span></summary>
     <p class="muted small" style="margin:0 0 6px">Which pin each button is wired to. Press any button and its pin lights up here. To set one, select Detect next to it and press that button; or pick the pin yourself. Use “Not connected” for buttons your grip doesn't have.</p>
     <div class="pills" id="pin-pills" style="margin: 0 0 6px"></div>
     <div id="pin-fields"></div>
-
-    <h3>Sensor orientation</h3>
+    </details>
+    <details class="group" data-key="sensor-orientation"><summary>Sensor orientation<span class="dirty-dot" hidden></span></summary>
     <p class="muted small" style="margin:0 0 6px">How the motion sensor sits in the grip, so roll, pitch and twist mean what they should. Use Detect orientation for a guided setup.</p>
     <div class="field"><label for="orient_forward">Forward (roll axis)</label><select id="orient_forward"></select></div>
     <div class="field"><label for="orient_up">Up when held normally</label><select id="orient_up"></select></div>
     <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it to the right.</span>
       <button id="wizard-go">Detect orientation</button><button id="wizard-cancel" hidden>Cancel</button></div>
     <div class="small err" id="orient-error" hidden></div>
-
-    <h3>Pointer axes</h3>
+    </details>
+    <details class="group" data-key="pointer-axes"><summary>Pointer axes<span class="dirty-dot" hidden></span></summary>
     <p class="muted small" style="margin:0 0 6px">Rotate the controller the way you want to move the pointer and watch which axis lights up. Pick the reversed option if the pointer goes the wrong way.</p>
     <div class="axes" id="axes"></div>
     <div class="field"><label for="axis_x">Left / right</label><select id="axis_x"></select></div>
@@ -160,8 +182,8 @@
         <label><input type="checkbox" id="follow_gravity_y"> Y pitch</label>
         <label><input type="checkbox" id="follow_gravity_z"> Z twist</label></div>
       <span class="hint muted small">A checked axis turns about a level, world-fixed direction instead of the controller's own axis: X about forward made level, Y about left made level, Z about straight up. With Y and Z checked, up / down stays up / down however you roll it (rolled 90°, twist moves it up / down instead of pitch). With X and Z checked, nose up 90°, twist and roll swap the same way. Unchecked: the controller's own axis, whatever its pose. Applies to scrolling too.</span></div>
-
-    <h3>Speed</h3>
+    </details>
+    <details class="group" data-key="speed"><summary>Speed<span class="dirty-dot" hidden></span></summary>
     <div class="field"><label for="pointer_speed">Pointer speed</label>
       <div class="slider"><input type="range" id="pointer_speed" min="0.1" max="5" step="0.1"><output id="pointer_speed_out"></output></div></div>
     <div class="field"><label for="x_speed">X axis speed</label>
@@ -174,8 +196,8 @@
     <div class="field"><label for="acceleration">Acceleration</label>
       <div class="slider"><input type="range" id="acceleration" min="0" max="1" step="0.05"><output id="acceleration_out"></output></div>
       <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed.</span></div>
-
-    <h3>Scrolling</h3>
+    </details>
+    <details class="group" data-key="scrolling"><summary>Scrolling<span class="dirty-dot" hidden></span></summary>
     <p class="muted small" style="margin:0 0 6px">Hold the scroll button (the ring by default) and rotate: the page scrolls exactly the way the pointer would move. Turn up and it scrolls up, turn down and it scrolls down, stop and it stops. Pointer speed, the axis speeds and acceleration apply too. The pointer stays still while you scroll.</p>
     <div class="field"><label for="scroll_axis_y">Up / down scroll</label><select id="scroll_axis_y"></select>
       <span class="hint muted small">The rotation that scrolls the page down, or Off. Pick the reversed option if it scrolls the wrong way.</span></div>
@@ -187,17 +209,18 @@
     <div class="field"><label for="scroll_smoothing">Scroll smoothing</label>
       <div class="slider"><input type="range" id="scroll_smoothing" min="0" max="0.3" step="0.01"><output id="scroll_smoothing_out"></output></div>
       <span class="hint muted small">Averages the scroll motion over this long so it glides instead of jumping. Higher is smoother but trails your hand a little; 0 is off.</span></div>
-
-    <h3>Buttons</h3>
+    </details>
+    <details class="group" data-key="buttons"><summary>Buttons<span class="dirty-dot" hidden></span></summary>
     <div id="button-fields"></div>
     <div class="small warn-text" id="no-move" hidden>No button is set to “Toggle pointer movement”, so the pointer can't move.</div>
-
-    <h3>Arming</h3>
+    </details>
+    <details class="group" data-key="arming"><summary>Arming<span class="dirty-dot" hidden></span></summary>
     <label class="check"><input type="checkbox" id="auto_arm">
       <span>Arm automatically when the controller connects<br>
       <span class="muted small">Arms once each time it's plugged in or turned on, after the gyro calibrates. If you select Disarm, it stays disarmed until the controller reconnects.</span></span></label>
+    </details>
 
-    <div class="actions">
+    <div class="actions sticky">
       <button class="primary" id="save" disabled>Save</button>
       <button id="defaults">Reset to defaults</button>
       <span class="small muted" id="save-status"></span>
@@ -537,6 +560,41 @@
     $("save").disabled = !dirty || clash;
     $("save-status").textContent = clash ? "Forward and up must be different sensor axes" : dirty ? "Unsaved changes" : "";
     $("save-status").className = "small " + (clash ? "err" : "muted");
+    markDirtyGroups();
+  }
+
+  // ---- Collapsible groups ------------------------------------------------------------------
+  // Closed by default; which ones are open is remembered in this browser.
+  const OPEN_KEY = "gesture-game-open-groups";
+  function loadOpen() {
+    try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]")); } catch { return new Set(); }
+  }
+  function saveOpen() {
+    const open = [...document.querySelectorAll("details[data-key]")].filter((d) => d.open).map((d) => d.dataset.key);
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch { /* Not remembered. */ }
+  }
+  function setupFolds() {
+    const open = loadOpen();
+    for (const d of document.querySelectorAll("details[data-key]")) {
+      d.open = open.has(d.dataset.key);
+      d.addEventListener("toggle", saveOpen);
+    }
+    const groups = () => document.querySelectorAll("details.group");
+    $("expand-all").onclick = () => groups().forEach((d) => { d.open = true; });
+    $("collapse-all").onclick = () => groups().forEach((d) => { d.open = false; });
+  }
+  // An orange dot on each closed-or-open group holding unsaved changes.
+  function markDirtyGroups() {
+    const form = readForm(), saved = info.settings, dirtyGroups = new Set();
+    for (const key of Object.keys(form)) {
+      if (canonical(form[key]) === canonical(saved[key])) continue;
+      const element = key === "buttons" ? $("button-fields") : key === "pins" ? $("pin-fields") : $(key);
+      const group = element && element.closest("details.group");
+      if (group) dirtyGroups.add(group);
+    }
+    for (const group of document.querySelectorAll("details.group")) {
+      group.querySelector(".dirty-dot").hidden = !dirtyGroups.has(group);
+    }
   }
 
   function renderControls(s) {
@@ -604,6 +662,7 @@
 
   $("wizard-go").onclick = wizardGo;
   $("wizard-cancel").onclick = cancelWizard;
+  setupFolds();
   $("follow_all").addEventListener("input", () => {
     for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = $("follow_all").checked;
     changed();
