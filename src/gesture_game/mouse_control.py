@@ -211,6 +211,7 @@ class MouseController:
         self.scroll_log_path: Path | None = None       # Each scroll hold is written here when released.
         self._scroll_log: list[tuple] = []
         self._scroll_holds = 0                         # Scroll holds logged since the app started.
+        self._scroll_up0: list[float] | None = None    # Speed mode: which way was up when pressed.
         self._last_click: tuple[float, float, float, int] | None = None
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
@@ -401,6 +402,7 @@ class MouseController:
             self._scroll_remainder = [0.0, 0.0]
             self._scroll_velocity = [0.0, 0.0]
             self._scroll_tilt = [0.0, 0.0]
+            self._scroll_up0 = None if self._gravity is None else list(self._gravity)
             self._scroll_log = []
             self._ring_menu = self._menu_ready(x, y, now)
         if changed & SCROLL and not buttons & SCROLL and self._scroll_log:
@@ -564,6 +566,7 @@ class MouseController:
             # rate x time here, so a late or dropped frame can't leave it off: back where it was
             # pressed is exactly zero.
             turned = [_wrapped_mdeg(a, b) / 1000 for a, b in zip(angles, self._ring_angles, strict=True)]
+            turned = self._drift_free(turned)
             self._scroll_tilt = [
                 self._world_rate(self._scroll_x, turned) if self._scroll_x else 0.0,
                 self._world_rate(self._scroll_y, turned) if self._scroll_y else 0.0,
@@ -592,6 +595,25 @@ class MouseController:
             self.sink.scroll(steps[0], steps[1])
         if self.scroll_log_path is not None and len(self._scroll_log) < 20000:
             self._scroll_log.append((now, dt, *self._scroll_tilt, *self._scroll_velocity, *steps))
+
+    def _drift_free(self, turned: list[float]) -> list[float]:
+        """The turn since the scroll press (degrees, sensor axes) without gyro drift where possible.
+
+        Added up over seconds, the gyro's small leftover bias (about 0.3°/s measured on this grip)
+        creeps the tilt, so back where it was pressed still scrolls. Tilting (any turn except about
+        straight up) moves which way is up, and the gravity estimate is pinned by the accelerometer,
+        so that part of the turn is taken from how far up has moved since the press. Only the turn
+        about straight up, which gravity can't see, still comes from the gyro."""
+        up0, up = self._scroll_up0, self._gravity
+        if up0 is None or up is None:
+            return turned
+        # Up seen from the controller turns by -turn x up, so now x then = the tilt's rotation vector.
+        axis = _cross(up, up0)
+        size = math.sqrt(sum(value * value for value in axis))
+        angle = math.degrees(math.atan2(size, sum(a * b for a, b in zip(up, up0, strict=True))))
+        tilt = [0.0, 0.0, 0.0] if size < 1e-9 else [value / size * angle for value in axis]
+        about_up = sum(t * u for t, u in zip(turned, up, strict=True))
+        return [t + about_up * u for t, u in zip(tilt, up, strict=True)]
 
     def _write_scroll_log(self) -> None:
         """Scroll holds, one row per frame, appended (newest last), for checking how scrolling behaves.

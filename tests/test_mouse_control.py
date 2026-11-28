@@ -915,10 +915,12 @@ def test_speed_mode_tilt_comes_back_to_zero_even_across_a_late_frame(tmp_path):
     rig.run(20, buttons=SCROLL, rate=(0, -50, 0))  # 5° up.
     rig.sequence += 15  # The way back arrives in one frame 80 ms late (too late to add up as rate x time).
     rig.angle[1] += 5000
+    rig.gravity = rotate(rig.gravity, [0, -math.radians(5), 0])
     rig.frame(buttons=SCROLL)
+    rig.run(400, buttons=SCROLL)  # The gravity estimate missed that frame; it settles back.
     stopped = scroll_total(rig)
     rig.run(200, buttons=SCROLL)  # Back where it was pressed: no scrolling either way.
-    assert scroll_total(rig) == stopped
+    assert abs(scroll_total(rig) - stopped) <= 1
     rig.run(4)  # Released: the hold is written out for checking.
     lines = (tmp_path / "scroll-log.csv").read_text().splitlines()
     assert lines[0].startswith("hold,t_s,") and len(lines) > 200
@@ -927,3 +929,25 @@ def test_speed_mode_tilt_comes_back_to_zero_even_across_a_late_frame(tmp_path):
     rig.run(4)  # A second hold is added after the first.
     lines = (tmp_path / "scroll-log.csv").read_text().splitlines()
     assert lines[1].startswith("1,") and lines[-1].startswith("2,")
+
+
+def test_speed_mode_tilt_does_not_creep_with_gyro_bias():
+    # The gyro reports a leftover 0.3°/s "up" that isn't happening; the accelerometer knows better.
+    rig = Rig(replace(SPEED, scroll_deadzone_deg=0.0)).armed()
+    rig.run(1, buttons=SCROLL)
+    rig.run(20, buttons=SCROLL, rate=(0, -25, 0))  # 2.5° up, really.
+    rig.run(200, buttons=SCROLL)  # Settle.
+    first = scroll_total(rig)
+    rig.run(200, buttons=SCROLL)
+    steady = scroll_total(rig) - first  # Px per second at 2.5°.
+    for _ in range(2000):  # 10 s of bias: 3° the gyro alone would add.
+        rig.angle[1] -= 0.3 * 0.005 * 1000
+        rig.frame(buttons=SCROLL)
+    before = scroll_total(rig)
+    rig.run(200, buttons=SCROLL)
+    assert scroll_total(rig) - before == pytest.approx(steady, abs=3)  # Still the same speed.
+    rig.run(20, buttons=SCROLL, rate=(0, 25, 0))  # Really back where it was pressed ...
+    rig.run(200, buttons=SCROLL)
+    stopped = scroll_total(rig)
+    rig.run(200, buttons=SCROLL)
+    assert abs(scroll_total(rig) - stopped) <= 2  # ... stops.
