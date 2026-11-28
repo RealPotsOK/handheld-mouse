@@ -8,10 +8,11 @@ The camera tracking, gaze calibration, full Control Center and Forward Run Lab l
 `main` branch. This branch (`controller-only`) keeps just the controller mouse.
 
 > **No program needed:** the [mouse firmware](button-handler/firmware/XIAO_ESP32S3_Mouse/README.md)
-> makes the controller a real USB / Bluetooth mouse with the same settings, stored on the controller
-> and changed from `button-handler/web/mouse-settings.html` in Chrome. It uses the original grip's
-> fixed wiring. The rest of this README is the Mac app, which needs the `XIAO_ESP32S3_Controller`
-> firmware instead and works with any grip's wiring.
+> makes the controller a real USB / Bluetooth mouse with everything the Mac app does built in
+> (wiring, orientation, follow gravity, edge turning, both scroll modes, button actions), stored on
+> the controller and changed from `button-handler/web/mouse-settings.html` in Chrome: the same page
+> as the app's, built from it by `scripts/build-mouse-page.py`. The rest of this README is the Mac
+> app, which needs the `XIAO_ESP32S3_Controller` firmware instead.
 
 ## Run it
 

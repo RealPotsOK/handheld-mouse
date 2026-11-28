@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Built by scripts/build-mouse-page.py from src/gesture_game/static/index.html: edit those, not this. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -25,12 +26,33 @@
   h1 { font-size: 22px; margin: 0 0 4px; }
   h3 { font-size: 15px; margin: 22px 0 10px; }
   h3:first-of-type { margin-top: 4px; }
+  /* Collapsible settings groups. */
+  details.group { border-top: 1px solid var(--line); }
+  details.group:last-of-type { border-bottom: 1px solid var(--line); }
+  details.group > summary { font-weight: 650; padding: 11px 0; cursor: pointer; list-style: none;
+                            display: flex; align-items: center; gap: 8px; }
+  details > summary::-webkit-details-marker { display: none; }
+  details.group > summary::before, details.fold > summary::before { content: "▸"; color: var(--muted);
+                            display: inline-block; width: 12px; transition: transform .12s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details.group[open] { padding-bottom: 12px; }
+  details.fold > summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+  details.fold > summary h2 { margin: 0; }
+  details.fold[open] > summary { margin-bottom: 12px; }
+  .dirty-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .dirty-dot[hidden], .field[hidden] { display: none; }
+  .fold-tools { text-align: right; margin: -6px 0 4px; font-size: 13px; color: var(--muted); }
+  button.link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit;
+                text-decoration: underline; cursor: pointer; }
+  .card .actions.sticky { position: sticky; bottom: 0; background: var(--card); padding: 12px 0 4px;
+                          margin-bottom: -4px; z-index: 1; }
   .sub { color: var(--muted); margin: 0 0 24px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
           padding: 18px 20px; margin-bottom: 16px; }
   .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
              color: var(--muted); margin: 0 0 12px; font-weight: 600; }
   .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .big { font-size: 26px; font-weight: 650; }
   .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px;
            font-weight: 600; background: var(--line); color: var(--muted); }
   .badge.on { background: var(--on-bg); color: var(--on); }
@@ -38,7 +60,8 @@
   .badge.bad { background: var(--bad-bg); color: var(--bad); }
   .muted { color: var(--muted); }
   .small { font-size: 13px; }
-  .err { color: var(--bad); }
+  .msg { margin-top: 10px; }
+  .msg.err, .err { color: var(--bad); }
   .warn-text { color: var(--warn); }
   button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 18px; cursor: pointer;
            border: 1px solid var(--line); background: var(--card); color: var(--text); }
@@ -46,7 +69,8 @@
   button:disabled { opacity: .4; cursor: default; }
   .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; align-items: center; }
   .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-  .pill { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .pill { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); font-size: 13px;
+          color: var(--muted); }
   .pill.down { background: var(--on-bg); color: var(--on); border-color: transparent; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0 0; }
   dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; }
@@ -54,14 +78,23 @@
   td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
   td:first-child { width: 42%; font-weight: 600; padding-right: 12px; }
   tr:first-child td { border-top: 0; }
-  .field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; padding: 7px 0; }
+  .field { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center;
+           padding: 7px 0; }
   .field label { font-weight: 600; }
   .field .hint { grid-column: 2; margin-top: -6px; }
   select, input[type=range] { font: inherit; width: 100%; max-width: 360px; }
-  select { padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+  select { padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); }
   .slider { display: flex; align-items: center; gap: 12px; }
   .slider output { min-width: 60px; font-variant-numeric: tabular-nums; font-weight: 600; }
-  .axes { display: grid; grid-template-columns: 24px 1fr 64px; gap: 6px 10px; align-items: center;
+  .wizard { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px;
+            border: 1px dashed var(--line); border-radius: 10px; margin: 8px 0 4px; }
+  .wizard span { flex: 1 1 260px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+  .dot.down { background: var(--on); }
+  .pinrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .pinrow select { flex: 1 1 180px; }
+  .axes { display: grid; grid-template-columns: 72px 1fr 64px; gap: 6px 10px; align-items: center;
           max-width: 420px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
   .axes .track { height: 8px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
   .axes .fill { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--bar); }
@@ -69,332 +102,880 @@
   .axes .hot { font-weight: 700; color: var(--on); }
   .check { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; }
   .check input { margin-top: 4px; width: 16px; height: 16px; }
-  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-  fieldset:disabled { opacity: .45; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .checks label { display: flex; gap: 6px; align-items: center; font-weight: 400; }
   @media (max-width: 560px) { .field { grid-template-columns: 1fr; } .field .hint { grid-column: 1; } }
+
+  /* Mouse firmware page: no arming (the controller is always a mouse). */
+  #arm, #disarm, #auto-badge, details[data-key="arming"] { display: none !important; }
+  #connect-card .row { justify-content: space-between; }
 </style>
 </head>
 <body>
 <main>
+  <div class="card" id="update" hidden style="border-color: var(--warn)">
+    <div class="row"><span class="warn-text">GestureGame was updated. Reload this page to get the new version.</span>
+      <button id="reload">Reload</button></div>
+  </div>
   <h1>GestureGame Mouse</h1>
-  <p class="sub">Settings for the controller. They are stored on the controller itself, so it works as a mouse on any computer without this page or any program running.</p>
+  <p class="sub">Settings for the controller with the mouse firmware: it works as a USB or Bluetooth mouse on its own, with no app running. Changes are stored on the controller.</p>
+
+  <section class="card" id="connect-card">
+    <h2>Controller over USB</h2>
+    <div class="row">
+      <span id="connect-status">Plug the controller in with USB, then select Connect and pick it from the list.</span>
+      <button class="primary" id="connect">Connect</button>
+    </div>
+    <div class="row small muted" style="margin-top:8px">
+      <span>Already set up the GestureGame app? Load its settings here (data/controller-settings.json in the
+        GestureGame folder), then Save.</span>
+      <label class="link" style="cursor:pointer;text-decoration:underline">Load app settings<input type="file" id="import" accept=".json,application/json" hidden></label>
+    </div>
+    <div class="msg err" id="connect-error" hidden></div>
+  </section>
+
 
   <section class="card">
-    <h2>Controller</h2>
-    <div id="unsupported" class="err" hidden>This browser can't talk to the controller. Open this page in Chrome or Edge on a computer.</div>
+    <h2>Mouse</h2>
     <div class="row">
-      <span class="badge" id="link">Not connected</span>
-      <span class="muted small" id="info"></span>
+      <span class="big" id="mouse-state">…</span>
+      <span class="badge" id="moving">Movement off</span>
+      <span class="badge" id="auto-badge" hidden>Auto-arm on</span>
     </div>
-    <p class="muted small" id="how">Plug the controller in with its USB cable, then select Connect and pick “GestureGame Mouse” (or the USB serial port) from the list.</p>
-    <div class="pills" id="buttons"></div>
-    <dl>
-      <dt>Gyro</dt><dd id="imu">–</dd>
-      <dt>Pointer</dt><dd id="moving">–</dd>
-      <dt>Roll</dt><dd id="roll">–</dd>
-      <dt>Sending to</dt><dd id="transport">–</dd>
-    </dl>
+    <div class="msg muted" id="reason"></div>
+    <div class="msg err" id="error" hidden></div>
     <div class="actions">
-      <button class="primary" id="connect">Connect</button>
-      <button id="recalibrate" disabled>Recalibrate gyro</button>
-      <span class="small" id="status"></span>
+      <button class="primary" id="arm">Arm</button>
+      <button id="disarm">Disarm</button>
+      <button id="recalibrate">Recalibrate gyro</button>
     </div>
   </section>
 
   <section class="card">
-    <h2>Controls</h2>
+    <h2>Controller</h2>
+    <div class="row">
+      <span class="badge" id="link">…</span>
+      <span class="muted" id="port"></span>
+    </div>
+    <div class="pills" id="buttons"></div>
+    <dl>
+      <dt>Gyro</dt><dd id="imu">–</dd>
+      <dt>Frame rate</dt><dd id="rate">–</dd>
+      <dt>Roll</dt><dd id="roll">–</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <details class="fold" data-key="controls"><summary><h2>Controls</h2></summary>
     <table id="controls"></table>
+    </details>
   </section>
 
   <section class="card">
     <h2>Settings</h2>
-    <p class="muted small" style="margin:0 0 6px">Changes take effect on the controller straight away so you can try them. Select Save to keep them after it's turned off.</p>
-    <fieldset id="form" disabled>
-      <h3>Pointer axes</h3>
-      <p class="muted small" style="margin:0 0 6px">Rotate the controller the way you want to move the pointer and watch which axis lights up. Pick the reversed option if the pointer goes the wrong way.</p>
-      <div class="axes" id="axes"></div>
-      <div class="field"><label for="axis_x">Left / right</label><select id="axis_x"></select></div>
-      <div class="field"><label for="axis_y">Up / down</label><select id="axis_y"></select></div>
-      <div class="field"><label for="axis_yaw">Also left / right</label><select id="axis_yaw"></select>
-        <span class="hint muted small">An extra rotation added to left / right, or Off.</span></div>
-      <label class="check"><input type="checkbox" id="follow_gravity">
-        <span>Follow gravity when the controller is rolled<br>
-        <span class="muted small">Up / down stays up / down however you roll it: held normally, pitch (Y) moves it; rolled 90° to the side, twist (Z) does; in between, a mix. Twist works the opposite way round. Applies to scrolling too.</span></span></label>
 
-      <h3>Speed</h3>
-      <div class="field"><label for="pointer_speed">Pointer speed</label>
-        <div class="slider"><input type="range" id="pointer_speed" min="0.1" max="5" step="0.1"><output id="pointer_speed_out"></output></div></div>
-      <div class="field"><label for="x_speed">X axis speed</label>
-        <div class="slider"><input type="range" id="x_speed" min="0.1" max="5" step="0.1"><output id="x_speed_out"></output></div></div>
-      <div class="field"><label for="y_speed">Y axis speed</label>
-        <div class="slider"><input type="range" id="y_speed" min="0.1" max="5" step="0.1"><output id="y_speed_out"></output></div></div>
-      <div class="field"><label for="z_speed">Z axis speed</label>
-        <div class="slider"><input type="range" id="z_speed" min="0.1" max="5" step="0.1"><output id="z_speed_out"></output></div>
-        <span class="hint muted small">Each axis (the X / Y / Z bars above) on top of the pointer speed.</span></div>
-      <div class="field"><label for="acceleration">Acceleration</label>
-        <div class="slider"><input type="range" id="acceleration" min="0" max="1" step="0.05"><output id="acceleration_out"></output></div>
-        <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed. The computer's own pointer acceleration applies on top; turn it off in the computer's mouse settings for the most predictable feel.</span></div>
+    <div class="fold-tools"><button class="link" id="expand-all">Expand all</button> · <button class="link" id="collapse-all">Collapse all</button></div>
+    <details class="group" data-key="wiring"><summary>Wiring<span class="dirty-dot" hidden></span></summary>
+    <p class="muted small" style="margin:0 0 6px">Which pin each button is wired to. Press any button and its pin lights up here. To set one, select Detect next to it and press that button; or pick the pin yourself. Use “Not connected” for buttons your grip doesn't have.</p>
+    <div class="pills" id="pin-pills" style="margin: 0 0 6px"></div>
+    <div id="pin-fields"></div>
+    </details>
+    <details class="group" data-key="sensor-orientation"><summary>Sensor orientation<span class="dirty-dot" hidden></span></summary>
+    <p class="muted small" style="margin:0 0 6px">Which sensor axis points forward and which points up when you hold it normally. Only Follow gravity uses this, to know what roll, pitch and twist are; every other axis setting is a raw sensor axis. Use Detect orientation for a guided setup.</p>
+    <div class="field"><label for="orient_forward">Forward (roll axis)</label><select id="orient_forward"></select></div>
+    <div class="field"><label for="orient_up">Up when held normally</label><select id="orient_up"></select></div>
+    <div class="wizard"><span class="small" id="wizard-text">Two steps: hold it normally, then roll it to the right.</span>
+      <button id="wizard-go">Detect orientation</button><button id="wizard-cancel" hidden>Cancel</button></div>
+    <div class="small err" id="orient-error" hidden></div>
+    </details>
+    <details class="group" data-key="pointer-axes"><summary>Pointer axes<span class="dirty-dot" hidden></span></summary>
+    <p class="muted small" style="margin:0 0 6px">Rotate the controller the way you want to move the pointer and watch which axis lights up. Pick the reversed option if the pointer goes the wrong way.</p>
+    <div class="axes" id="axes"></div>
+    <div class="field"><label for="axis_x">Left / right</label><select id="axis_x"></select></div>
+    <div class="field"><label for="axis_y">Up / down</label><select id="axis_y"></select></div>
+    <div class="field"><label for="axis_yaw">Also left / right</label><select id="axis_yaw"></select>
+      <span class="hint muted small">An extra rotation added to left / right, or Off.</span></div>
+    <div class="field"><label>Follow gravity</label>
+      <div class="checks">
+        <label><input type="checkbox" id="follow_all"> All</label>
+        <label><input type="checkbox" id="follow_gravity_roll"> Roll <span class="muted" id="role_roll"></span></label>
+        <label><input type="checkbox" id="follow_gravity_pitch"> Pitch <span class="muted" id="role_pitch"></span></label>
+        <label><input type="checkbox" id="follow_gravity_twist"> Twist <span class="muted" id="role_twist"></span></label></div>
+      <span class="hint muted small">Roll, pitch and twist are the sensor axes from Sensor orientation (shown in brackets). A checked one measures turning about a level, world-fixed direction instead of the sensor's own axis: roll about forward made level, pitch about left made level, twist about straight up. With pitch and twist checked, up / down stays up / down however you roll it (rolled 90°, twist moves it up / down instead of pitch). With roll and twist checked, nose up 90°, twist and roll swap the same way. Unchecked: the raw sensor axis, whatever the pose. Applies to scrolling too.</span></div>
+    </details>
+    <details class="group" data-key="edge-turning"><summary>Edge turning<span class="dirty-dot" hidden></span></summary>
+    <p class="muted small" style="margin:0 0 6px">Like a joystick at the edges, for games: near the centre the controller aims as usual, and turned past an edge the pointer keeps moving that way, faster the further past, until you come back inside. The centre is where you hold it when you turn movement on or let go of the pause button. Never needs re-centring.</p>
+    <label class="check"><input type="checkbox" id="edge_turn"><span>Edge turning</span></label>
+    <div class="field" id="row_edge_live"><label>Now</label><span class="small" id="edge_live">–</span></div>
+    <div class="field" id="row_edge_angle"><label for="edge_angle">Left / right edge</label>
+      <div class="slider"><input type="range" id="edge_angle" min="5" max="90" step="1"><output id="edge_angle_out"></output></div>
+      <span class="hint muted small">How far from the centre (along the left / right axis) before it keeps moving.</span></div>
+    <div class="field" id="row_edge_angle_y"><label for="edge_angle_y">Up / down edge</label>
+      <div class="slider"><input type="range" id="edge_angle_y" min="0" max="90" step="1"><output id="edge_angle_y_out"></output></div>
+      <span class="hint muted small">The same for up / down. Off: up / down never keeps moving.</span></div>
+    <div class="field" id="row_edge_speed"><label for="edge_speed">Edge speed</label>
+      <div class="slider"><input type="range" id="edge_speed" min="0.1" max="5" step="0.05"><output id="edge_speed_out"></output></div>
+      <span class="hint muted small">How fast it keeps moving for each degree past the edge (1× = 40 points a second).</span></div>
+    <div class="field" id="row_edge_acceleration"><label for="edge_acceleration">Edge acceleration</label>
+      <div class="slider"><input type="range" id="edge_acceleration" min="0" max="1" step="0.05"><output id="edge_acceleration_out"></output></div>
+      <span class="hint muted small">0% = speed in step with how far past; more is slower just past the edge and faster far past it (the same 5° past).</span></div>
+    </details>
+    <details class="group" data-key="speed"><summary>Speed<span class="dirty-dot" hidden></span></summary>
+    <div class="field"><label for="pointer_speed">Pointer speed</label>
+      <div class="slider"><input type="range" id="pointer_speed" min="0.1" max="5" step="0.1"><output id="pointer_speed_out"></output></div></div>
+    <div class="field"><label for="x_speed">X axis speed</label>
+      <div class="slider"><input type="range" id="x_speed" min="0.1" max="5" step="0.1"><output id="x_speed_out"></output></div></div>
+    <div class="field"><label for="y_speed">Y axis speed</label>
+      <div class="slider"><input type="range" id="y_speed" min="0.1" max="5" step="0.1"><output id="y_speed_out"></output></div></div>
+    <div class="field"><label for="z_speed">Z axis speed</label>
+      <div class="slider"><input type="range" id="z_speed" min="0.1" max="5" step="0.1"><output id="z_speed_out"></output></div>
+      <span class="hint muted small">Each axis (the X / Y / Z bars above) on top of the pointer speed. Use these to make one rotation faster than another.</span></div>
+    <div class="field"><label for="acceleration">Acceleration</label>
+      <div class="slider"><input type="range" id="acceleration" min="0" max="1" step="0.05"><output id="acceleration_out"></output></div>
+      <span class="hint muted small">How much further fast flicks go than slow movement. 0% = the same distance per degree at any speed.</span></div>
+    </details>
+    <details class="group" data-key="scrolling"><summary>Scrolling<span class="dirty-dot" hidden></span></summary>
+    <p class="muted small" style="margin:0 0 6px">Hold the scroll button and rotate. The pointer stays still while you scroll. As a mouse, the controller scrolls in mouse-wheel notches, so very slow scrolling steps.</p>
+    <div class="field"><label for="scroll_mode">Scroll mode</label><select id="scroll_mode"></select>
+      <span class="hint muted small" id="scroll_mode_hint"></span></div>
+    <div class="field"><label for="scroll_axis_y">Up / down scroll</label><select id="scroll_axis_y"></select>
+      <span class="hint muted small">The rotation that scrolls the page down, or Off. Pick the reversed option if it scrolls the wrong way.</span></div>
+    <div class="field"><label for="scroll_axis_x">Left / right scroll</label><select id="scroll_axis_x"></select>
+      <span class="hint muted small">The rotation that scrolls right, or Off.</span></div>
+    <div class="field" id="row_scroll_distance"><label for="scroll_distance">Scroll distance</label>
+      <div class="slider"><input type="range" id="scroll_distance" min="0.1" max="5" step="0.05"><output id="scroll_distance_out"></output></div>
+      <span class="hint muted small">How far the page scrolls for a rotation. 0.5× is half the default, 2× twice.</span></div>
+    <div class="field" id="row_scroll_speed"><label for="scroll_speed">Scroll speed</label>
+      <div class="slider"><input type="range" id="scroll_speed" min="0.1" max="5" step="0.05"><output id="scroll_speed_out"></output></div>
+      <span class="hint muted small">How fast it scrolls for each degree you tilt past the dead zone.</span></div>
+    <div class="field" id="row_scroll_deadzone"><label for="scroll_deadzone">Dead zone</label>
+      <div class="slider"><input type="range" id="scroll_deadzone" min="0" max="15" step="0.5"><output id="scroll_deadzone_out"></output></div>
+      <span class="hint muted small">How far you can tilt from where you pressed before it starts scrolling, so a steady hand stays still.</span></div>
+    <div class="field" id="row_scroll_acceleration"><label for="scroll_acceleration">Acceleration</label>
+      <div class="slider"><input type="range" id="scroll_acceleration" min="0" max="1" step="0.05"><output id="scroll_acceleration_out"></output></div>
+      <span class="hint muted small">How much slower small tilts and faster big tilts scroll. 0% = speed in step with the tilt; 50% = with the square of the tilt; 100% = the cube. The speed 5° past the dead zone stays the same.</span></div>
+    <div class="field" id="row_scroll_smoothing"><label for="scroll_smoothing">Scroll smoothing</label>
+      <div class="slider"><input type="range" id="scroll_smoothing" min="0" max="0.3" step="0.01"><output id="scroll_smoothing_out"></output></div>
+      <span class="hint muted small">Averages the scroll motion over this long so it glides instead of jumping. Higher is smoother but trails your hand a little; 0 is off.</span></div>
+    </details>
+    <details class="group" data-key="buttons"><summary>Buttons<span class="dirty-dot" hidden></span></summary>
+    <div id="button-fields"></div>
+    <div class="small warn-text" id="no-move" hidden>No button is set to “Toggle pointer movement”, so the pointer can't move.</div>
+    </details>
+    <details class="group" data-key="arming"><summary>Arming<span class="dirty-dot" hidden></span></summary>
+    <label class="check"><input type="checkbox" id="auto_arm">
+      <span>Arm automatically when the controller connects<br>
+      <span class="muted small">Arms once each time it's plugged in or turned on, after the gyro calibrates. If you select Disarm, it stays disarmed until the controller reconnects.</span></span></label>
+    </details>
 
-      <h3>Scrolling</h3>
-      <p class="muted small" style="margin:0 0 6px">Hold the scroll button (the ring by default) and rotate: the page scrolls the way the pointer would move. The controller sends mouse-wheel notches, so how far each notch goes is up to the computer.</p>
-      <div class="field"><label for="scroll_axis_y">Up / down scroll</label><select id="scroll_axis_y"></select>
-        <span class="hint muted small">Pick the reversed option if it scrolls the wrong way (for example with natural scrolling on).</span></div>
-      <div class="field"><label for="scroll_axis_x">Left / right scroll</label><select id="scroll_axis_x"></select></div>
-      <div class="field"><label for="scroll_distance">Scroll distance</label>
-        <div class="slider"><input type="range" id="scroll_distance" min="0.1" max="5" step="0.05"><output id="scroll_distance_out"></output></div></div>
-      <div class="field"><label for="scroll_smoothing">Scroll smoothing</label>
-        <div class="slider"><input type="range" id="scroll_smoothing" min="0" max="0.3" step="0.01"><output id="scroll_smoothing_out"></output></div>
-        <span class="hint muted small">Averages the scroll motion over this long; 0 is off.</span></div>
-
-      <h3>Buttons</h3>
-      <div id="button-fields"></div>
-      <div class="small warn-text" id="no-move" hidden>No button is set to “Toggle pointer movement”, so the pointer can't move.</div>
-    </fieldset>
-    <div class="actions">
-      <button class="primary" id="save" disabled>Save to controller</button>
-      <button id="defaults" disabled>Reset to defaults</button>
+    <div class="actions sticky">
+      <button class="primary" id="save" disabled>Save</button>
+      <button id="defaults">Reset to defaults</button>
       <span class="small muted" id="save-status"></span>
     </div>
   </section>
 </main>
+
+<script>
+// Web Serial in place of the GestureGame app: the page below asks /api/... as it does in the app,
+// and this answers from the controller itself (mouse firmware, USB cable).
+(() => {
+  const LABELS = {"buttons": {"GAZE": "Top", "MOVE": "Thumb", "LEFT": "Index finger", "RIGHT": "Middle finger", "SCROLL": "Ring finger"}, "roles": {"toggle_move": "Toggle pointer movement", "left_click": "Left click (hold to drag, double-click)", "right_click": "Right click (hold to drag)", "scroll": "Scroll: hold and rotate · tap for middle click", "pause_move": "Pause pointer while held", "middle_click": "Middle click", "back": "Back (mouse button 4: browsers and most apps, not Safari or Finder)", "none": "Nothing"}, "axes": {"+x": "X", "-x": "X reversed (−X)", "+y": "Y", "-y": "Y reversed (−Y)", "+z": "Z", "-z": "Z reversed (−Z)", "off": "Off"}, "pins": {"D0": "D0 (GPIO1)", "D1": "D1 (GPIO2)", "D2": "D2 (GPIO3)", "D3": "D3 (GPIO4)", "D6": "D6 (GPIO43)", "D7": "D7 (GPIO44)", "D8": "D8 (GPIO7)", "D9": "D9 (GPIO8)", "D10": "D10 (GPIO9)", "none": "Not connected"}};
+  const BUTTONS = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
+  const encoder = new TextEncoder();
+  const GG = { writer: null, live: null, liveAt: 0, settings: null, defaults: null, connected: false, waiters: [] };
+  let markConnected;
+  const connected = new Promise((resolve) => { markConnected = resolve; });
+  const $ = (id) => document.getElementById(id);
+
+  function status(text, error) {
+    $("connect-status").textContent = text;
+    $("connect-error").hidden = !error;
+    $("connect-error").textContent = error || "";
+  }
+
+  function handle(line) {
+    if (line.startsWith("live ")) {
+      try { GG.live = JSON.parse(line.slice(5)); GG.liveAt = Date.now(); } catch { /* A torn line. */ }
+      return;
+    }
+    const waiter = GG.waiters[0];
+    if (waiter && waiter.test(line)) {
+      GG.waiters.shift();
+      clearTimeout(waiter.timer);
+      waiter.resolve(line);
+    }
+  }
+
+  // Sends one command and waits for the reply line that `test` accepts.
+  function command(text, test) {
+    if (!GG.writer) return Promise.reject(new Error("The controller is not connected"));
+    const reply = new Promise((resolve, reject) => {
+      const waiter = { test, resolve };
+      waiter.timer = setTimeout(() => {
+        GG.waiters.splice(GG.waiters.indexOf(waiter), 1);
+        reject(new Error("The controller did not answer"));
+      }, 3000);
+      GG.waiters.push(waiter);
+    });
+    return GG.writer.write(encoder.encode(text + "\n")).then(() => reply);
+  }
+
+  async function readSettings(name) {
+    const line = await command(name === "defaults" ? "getdefaults" : "get", (l) => l.startsWith(name + " "));
+    return JSON.parse(line.slice(name.length + 1));
+  }
+
+  async function readLoop(port) {
+    const decoder = new TextDecoderStream();
+    port.readable.pipeTo(decoder.writable).catch(() => {});
+    const reader = decoder.readable.getReader();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        let end;
+        while ((end = buffer.indexOf("\n")) >= 0) {
+          handle(buffer.slice(0, end).trim());
+          buffer = buffer.slice(end + 1);
+        }
+      }
+    } catch { /* Unplugged. */ }
+    GG.connected = false;
+    GG.writer = null;
+    $("connect").hidden = false;
+    status("Disconnected. Plug the controller in again and select Connect.");
+  }
+
+  async function connect() {
+    if (!("serial" in navigator)) {
+      status("", "This page needs Chrome or Edge on a computer: Safari and Firefox can't talk to the controller.");
+      return;
+    }
+    try {
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      GG.writer = port.writable.getWriter();
+      readLoop(port);
+      await GG.writer.write(encoder.encode("live off\n"));
+      const info = await command("info", (l) => l.startsWith("info "));
+      if (!info.includes("gesturegame-mouse 3")) throw new Error("This controller has other firmware: flash XIAO_ESP32S3_Mouse first.");
+      GG.settings = await readSettings("settings");
+      GG.defaults = await readSettings("defaults");
+      await GG.writer.write(encoder.encode("live on\n"));
+      GG.connected = true;
+      $("connect").hidden = true;
+      status("Connected. Changes are saved on the controller and work on any computer, USB or Bluetooth.");
+      markConnected();
+      if (typeof window.loadSettings === "function" && window.ggLoadedOnce) window.loadSettings();
+      window.ggLoadedOnce = true;
+    } catch (error) {
+      status("", "Could not connect: " + (error.message || error));
+    }
+  }
+
+  function reply() {
+    return { settings: GG.settings, defaults: GG.defaults, file: "the controller", load_error: null, labels: LABELS };
+  }
+
+  async function save(form) {
+    const lines = [`set orient ${form.orient_forward} ${form.orient_up}`];
+    for (const [key, value] of Object.entries(form)) {
+      if (["orient_forward", "orient_up", "settings_version", "auto_arm"].includes(key)) continue;
+      if (key === "pins" || key === "buttons") {
+        for (const [name, item] of Object.entries(value)) lines.push(`set ${key}.${name} ${item}`);
+      } else {
+        lines.push(`set ${key} ${value}`);
+      }
+    }
+    try {
+      for (const line of lines) {
+        const answer = await command(line, (l) => l.startsWith("ok ") || l.startsWith("err "));
+        if (answer.startsWith("err ")) throw new Error("the controller refused " + line.slice(4));
+      }
+      const saved = await command("save", (l) => l === "saved" || l.startsWith("err "));
+      if (saved !== "saved") throw new Error("the controller could not store them");
+    } finally {
+      GG.settings = await readSettings("settings");
+    }
+    return reply();
+  }
+
+  function state() {
+    const live = GG.live;
+    const ok = GG.connected && live && Date.now() - GG.liveAt < 2000;
+    if (!ok) {
+      return {
+        controller: { link: GG.connected ? "CONNECTING" : "SEARCHING", port: "", last_error: GG.connected ? null : "Not connected: select Connect above", pins_down: [] },
+        mouse: { armed: false, state: "DISARMED", moving: false, available: true, reason: "", rates: null, buttons_down: [], auto_arm: false },
+        page: null,
+      };
+    }
+    const pins = [];
+    for (let d = 0; d <= 10; d++) if (live.pins & (1 << d)) pins.push("D" + d);
+    const reason = !live.found ? "Motion sensor not found: check its wiring (SDA D4, SCL D5)."
+      : !live.imu ? "Hold the controller still: calibrating the gyro."
+      : (live.usb ? "Working as a USB mouse." : live.ble ? "Working as a Bluetooth mouse." : "Not connected to a computer as a mouse.")
+        + " The button set to Toggle pointer movement turns movement on and off.";
+    return {
+      controller: { link: "ACTIVE", port: live.usb ? "USB" : "", last_error: null, pins_down: pins, accel_g: live.accel,
+                    imu_ready: !!live.imu, frame_rate_hz: live.hz, angle_deg: live.angle },
+      mouse: { armed: true, state: "ARMED", moving: !!live.moving, paused: !!live.paused, available: true, reason,
+               last_error: null, roll_deg: live.roll, rates: live.rates, edge_deg: live.edge, auto_arm: false,
+               buttons_down: BUTTONS.filter((_, i) => live.buttons & (1 << i)) },
+      page: null,
+    };
+  }
+
+  const json = (body, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (input, init = {}) => {
+    const path = new URL(typeof input === "string" ? input : input.url, location.href).pathname;
+    if (!path.startsWith("/api/")) return realFetch(input, init);
+    const method = (init.method || "GET").toUpperCase();
+    try {
+      if (path === "/api/state") return json(state());
+      if (path === "/api/settings" && method === "GET") { await connected; return json(reply()); }
+      if (path === "/api/settings" && method === "PUT") return json(await save(JSON.parse(init.body)));
+      if (path === "/api/controller/recalibrate") {
+        await command("recal", (l) => l.startsWith("ok recal") || l.startsWith("err "));
+        return json({ ok: true });
+      }
+      if (path === "/api/mouse/arm" || path === "/api/mouse/disarm") return json(state().mouse);
+    } catch (error) {
+      return json({ detail: error.message || String(error) }, 422);
+    }
+    return json({ detail: "Not found" }, 404);
+  };
+  // The GestureGame app's settings file has the same names: fill the form from it (Save stores it).
+  async function importFile(file) {
+    try {
+      if (!window.ggLoadedOnce) throw new Error("connect the controller first");
+      const loaded = JSON.parse(await file.text());
+      if (typeof loaded.scroll_acceleration === "boolean") loaded.scroll_acceleration = loaded.scroll_acceleration ? 0.5 : 0;
+      const roles = Object.keys(LABELS.roles);
+      const merged = { ...GG.settings, ...loaded, pins: { ...GG.settings.pins, ...(loaded.pins || {}) },
+                       buttons: { ...GG.settings.buttons, ...(loaded.buttons || {}) } };
+      for (const name of BUTTONS) {
+        const role = merged.buttons[name];
+        if (!roles.includes(role)) merged.buttons[name] = role === "escape_back" ? "back" : "none";
+      }
+      window.fillForm(merged);
+      window.changed();
+      status("Loaded " + file.name + ": check the settings, then select Save.");
+    } catch (error) {
+      status("", "Could not load that file: " + (error.message || error));
+    }
+  }
+
+  window.ggConnect = connect;
+  window.ggImport = importFile;
+  document.addEventListener("DOMContentLoaded", () => {
+    $("connect").onclick = connect;
+    $("import").onchange = (event) => { if (event.target.files[0]) importFile(event.target.files[0]); event.target.value = ""; };
+  });
+})();
+</script>
 <script>
   const $ = (id) => document.getElementById(id);
-  const BUTTONS = [["GAZE", "Top"], ["MOVE", "Thumb"], ["LEFT", "Index finger"], ["RIGHT", "Middle finger"], ["SCROLL", "Ring finger"]];
-  const ROLES = {
-    toggle_move: "Toggle pointer movement",
-    left_click: "Left click (hold to drag)",
-    right_click: "Right click (hold to drag)",
-    scroll: "Scroll: hold and rotate · tap for middle click",
-    escape_back: "Escape on tap · Back when held",
-    pause_move: "Pause pointer while held",
-    middle_click: "Middle click",
-    escape: "Escape",
-    back: "Back",
-    none: "Nothing",
+  const BUTTON_ORDER = ["GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"];
+  const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x", "orient_forward", "orient_up", "scroll_mode"];
+  const PIN_ORDER = ["D0", "D1", "D2", "D3", "D6", "D7", "D8", "D9", "D10"];
+  const SENSOR = { "+x": "Sensor +X", "-x": "Sensor −X", "+y": "Sensor +Y", "-y": "Sensor −Y", "+z": "Sensor +Z", "-z": "Sensor −Z" };
+  let lastState = null;   // The latest /api/state reply.
+  let detecting = null;   // { bit, baseline: Set of pins already down, until }
+  let wizard = null;      // { step: 1 | 2, samples, startAngles }
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_speed", "scroll_deadzone", "scroll_acceleration", "scroll_smoothing", "edge_angle", "edge_angle_y", "edge_speed", "edge_acceleration"];
+  const SCROLL_MODES = {
+    move: "Follow the motion",
+    speed: "Speed (tilt sets a speed)",
   };
-  const AXES = { "+x": "Roll (X)", "-x": "Roll reversed (−X)", "+y": "Pitch (Y)", "-y": "Pitch reversed (−Y)",
-                 "+z": "Twist (Z)", "-z": "Twist reversed (−Z)", off: "Off" };
-  const AXIS_FIELDS = ["axis_x", "axis_y", "axis_yaw", "scroll_axis_y", "scroll_axis_x"];
-  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_smoothing"];
+  const SCROLL_MODE_HINTS = {
+    move: "The page scrolls exactly the way the pointer would move: turn up and it scrolls up, stop and it stops. Pointer speed, the axis speeds and acceleration apply too.",
+    speed: "Like a joystick: press, then tilt up a little and it keeps scrolling up at a steady speed until you tilt back to where you pressed or let go. Tilt further to scroll faster.",
+  };
   const FORMAT = {
     acceleration: (v) => Math.round(v * 100) + "%",
     scroll_distance: (v) => Math.round(v * 100) / 100 + "×",
+    scroll_speed: (v) => Math.round(v * 100) / 100 + "×",
+    scroll_deadzone: (v) => v + "°",
+    scroll_acceleration: (v) => Math.round(v * 100) + "%",
+    edge_angle: (v) => v + "°",
+    edge_angle_y: (v) => (v === 0 ? "Off" : v + "°"),
+    edge_speed: (v) => Math.round(v * 100) / 100 + "×",
+    edge_acceleration: (v) => Math.round(v * 100) + "%",
     scroll_smoothing: (v) => (v === 0 ? "Off" : Math.round(v * 1000) + " ms"),
   };
+  let actionError = null;
+  let info = null;        // GET /api/settings: settings, defaults, labels.
+  let dirty = false;
+  // The page version the server stamped into this copy of the page (left as-is when not served).
+  const pageVersion = "__PAGE_VERSION__".startsWith("__") ? null : "__PAGE_VERSION__";
 
-  let port = null, writer = null, reading = false;
-  let device = {};        // Settings as the controller last reported them (cfg lines).
-  let saved = null;       // What is stored on the controller (after get or save).
-  let incoming = {};      // cfg lines being collected until "end".
+  function setBadge(el, text, kind) {
+    el.textContent = text;
+    el.className = "badge" + (kind ? " " + kind : "");
+  }
 
   function options(select, entries) {
-    select.replaceChildren(...entries.map(([value, label]) => Object.assign(document.createElement("option"), { value, textContent: label })));
+    select.replaceChildren(...entries.map(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
   }
-  function setBadge(el, text, kind) { el.textContent = text; el.className = "badge" + (kind ? " " + kind : ""); }
 
-  // ---- Form -------------------------------------------------------------------------------------
+  // ---- Live state -------------------------------------------------------------------------
+
+  function checkVersion(version) {
+    if (!version || !pageVersion || version === pageVersion) return;
+    if (!dirty) location.reload();  // Nothing unsaved: just take the new page.
+    else $("update").hidden = false;
+  }
+
+  function render({ controller: c, mouse: m, page }) {
+    checkVersion(page);
+    const armed = m.armed;
+    $("mouse-state").textContent = armed ? "Ready" : m.state === "FAULT" ? "Fault" : "Disarmed";
+    setBadge($("moving"), m.paused && m.moving ? "Paused" : m.moving ? "Movement on" : "Movement off",
+             m.paused && m.moving ? "warn" : m.moving ? "on" : "");
+    $("moving").hidden = !armed;
+    $("auto-badge").hidden = !m.auto_arm;
+    $("reason").textContent = !m.available ? m.unavailable_reason || "Mouse output unavailable" : m.reason;
+    const error = actionError || m.last_error;
+    $("error").hidden = !error;
+    $("error").textContent = error || "";
+
+    const live = c.link === "ACTIVE";
+    setBadge($("link"), live ? "Connected" : c.link.charAt(0) + c.link.slice(1).toLowerCase(),
+             live ? "on" : c.link === "FAULT" ? "bad" : "warn");
+    $("port").textContent = live ? c.port || "" : c.last_error || c.port || "";
+    lastState = { controller: c, mouse: m };
+    const labels = info ? info.labels.buttons : {};
+    const held = new Set(m.buttons_down || []);
+    $("buttons").replaceChildren(...BUTTON_ORDER.map((bit) => {
+      const pill = document.createElement("span");
+      pill.className = "pill" + (held.has(bit) ? " down" : "");
+      pill.textContent = labels[bit] || bit;
+      return pill;
+    }));
+    renderPins(live ? c.pins_down || [] : []);
+    if (wizard && wizard.samples && live && c.accel_g) {
+      wizard.samples.push(c.accel_g);
+      if (wizard.samples.length >= 12) finishStill();
+    }
+    $("imu").textContent = !live ? "–" : c.imu_ready ? "Calibrated" : "Calibrating – hold still";
+    $("rate").textContent = c.frame_rate_hz ? `${Math.round(c.frame_rate_hz)} Hz` : "–";
+    $("roll").textContent = live && m.roll_deg !== null && m.roll_deg !== undefined
+      ? `${m.roll_deg > 0 ? "+" : ""}${m.roll_deg}° (0° = held normally)` : "–";
+    renderAxes(m.rates);
+    const edge = m.edge_deg;
+    $("edge_live").textContent = !edge ? "– (turn pointer movement on to see it)"
+      : `${Math.abs(edge[0]).toFixed(0)}° ${edge[0] >= 0 ? "right" : "left"}, ${Math.abs(edge[1]).toFixed(0)}° ${edge[1] >= 0 ? "down" : "up"} from the centre`;
+    for (const bit of BUTTON_ORDER) {
+      const button = $("detect_" + bit);
+      if (button) button.disabled = !live;
+    }
+    $("wizard-go").disabled = !live;
+
+    $("arm").disabled = armed || !live || !m.available;
+    $("disarm").disabled = !armed;
+    $("recalibrate").disabled = !live;  // Always a mouse: recalibrate any time.
+  }
+
+  function renderPins(down) {
+    const pins = new Set(down);
+    $("pin-pills").replaceChildren(...PIN_ORDER.map((pin) =>
+      Object.assign(document.createElement("span"), { className: "pill" + (pins.has(pin) ? " down" : ""), textContent: pin })));
+    if (!info) return;
+    for (const bit of BUTTON_ORDER) {
+      const select = $("pin_" + bit);
+      $("pinlive_" + bit).className = "dot" + (pins.has(select.value) ? " down" : "");
+    }
+    if (!detecting) return;
+    const fresh = down.filter((pin) => !detecting.baseline.has(pin));
+    if (fresh.length) {
+      $("pin_" + detecting.bit).value = fresh[0];
+      finishDetect(`${info.labels.buttons[detecting.bit]} is on ${fresh[0]}.`);
+      changed();
+    } else if (Date.now() > detecting.until) {
+      finishDetect("Nothing pressed: try Detect again.");
+    } else {
+      for (const pin of [...detecting.baseline]) if (!pins.has(pin)) detecting.baseline.delete(pin);
+    }
+  }
+
+  function startDetect(bit) {
+    const down = lastState ? lastState.controller.pins_down || [] : [];
+    detecting = { bit, baseline: new Set(down), until: Date.now() + 10000 };
+    for (const other of BUTTON_ORDER) $("detect_" + other).textContent = other === bit ? "Press it now…" : "Detect";
+  }
+
+  function finishDetect(message) {
+    if (!detecting) return;
+    $("detect_" + detecting.bit).textContent = "Detect";
+    $("detect-note_" + detecting.bit).textContent = message;
+    detecting = null;
+  }
+
+  // ---- Orientation wizard ------------------------------------------------------------------
+  function wizardText(text, error) {
+    $("wizard-text").textContent = text;
+    $("orient-error").hidden = !error;
+    $("orient-error").textContent = error || "";
+  }
+
+  function wizardGo() {
+    if (!wizard) {
+      wizard = { step: 1 };
+      wizardText("Step 1 of 2: hold the controller the way you normally hold it, keep it still, then select Capture.");
+      $("wizard-go").textContent = "Capture";
+      $("wizard-cancel").hidden = false;
+    } else if (wizard.step === 1) {
+      wizard.samples = [];  // Filled by render(), then finishStill().
+      $("wizard-go").disabled = true;
+      wizardText("Hold still…");
+    } else {
+      finishRoll();
+    }
+  }
+
+  function strongest(values, skip) {
+    let best = -1;
+    values.forEach((value, index) => {
+      if (index !== skip && (best < 0 || Math.abs(value) > Math.abs(values[best]))) best = index;
+    });
+    return best;
+  }
+  const axisName = (index, value) => (value < 0 ? "-" : "+") + "xyz"[index];
+
+  function finishStill() {
+    const mean = [0, 1, 2].map((axis) => wizard.samples.reduce((sum, a) => sum + a[axis], 0) / wizard.samples.length);
+    wizard.samples = null;
+    $("wizard-go").disabled = false;
+    const up = strongest(mean);
+    if (Math.abs(mean[up]) < 0.75) {
+      wizardText("Step 1 of 2: hold it the way you normally do and keep it still, then select Capture.",
+                 "It was moving or tilted between two axes; try again.");
+      return;
+    }
+    wizard.up = axisName(up, mean[up]);
+    wizard.upIndex = up;
+    wizard.step = 2;
+    wizard.startAngles = lastState.controller.angle_deg;
+    $("wizard-go").textContent = "Done";
+    wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.");
+  }
+
+  function finishRoll() {
+    const now = lastState.controller.angle_deg;
+    const turned = now.map((value, axis) => value - wizard.startAngles[axis]);
+    const forward = strongest(turned, wizard.upIndex);
+    if (Math.abs(turned[forward]) < 20) {
+      wizardText("Step 2 of 2: roll it to the right (right side down) about 45°, hold it there, then select Done.",
+                 `It only turned ${Math.round(Math.abs(turned[forward]))}°; roll it further.`);
+      return;
+    }
+    $("orient_forward").value = axisName(forward, turned[forward]);
+    $("orient_up").value = wizard.up;
+    const result = `Forward is ${SENSOR[$("orient_forward").value]}, up is ${SENSOR[wizard.up]}. Select Save to keep it.`;
+    cancelWizard();
+    wizardText(result);
+    changed();
+  }
+
+  function cancelWizard() {
+    wizard = null;
+    $("wizard-go").textContent = "Detect orientation";
+    $("wizard-go").disabled = false;
+    $("wizard-cancel").hidden = true;
+    wizardText("Two steps: hold it normally, then roll it to the right.");
+  }
+
+  function renderAxes(rates) {
+    const values = rates || [0, 0, 0];
+    const hottest = Math.max(...values.map(Math.abs)) > 20
+      ? values.map(Math.abs).indexOf(Math.max(...values.map(Math.abs))) : -1;
+    const r = info ? roles() : {};
+    const roleOf = (name) => Object.keys(r).find((role) => r[role] && r[role][1] === name);
+    $("axes").replaceChildren(...["X", "Y", "Z"].flatMap((name, i) => {
+      const hot = i === hottest ? "hot" : "";
+      const role = roleOf(name);
+      const label = Object.assign(document.createElement("span"), { textContent: role ? `${name} · ${role}` : name, className: hot });
+      const track = Object.assign(document.createElement("div"), { className: "track " + hot });
+      const fill = Object.assign(document.createElement("div"), { className: "fill" });
+      const share = Math.min(1, Math.abs(values[i]) / 300) * 50;
+      fill.style.left = (values[i] < 0 ? 50 - share : 50) + "%";
+      fill.style.width = share + "%";
+      track.append(fill);
+      const value = Object.assign(document.createElement("span"), {
+        textContent: rates ? `${values[i] >= 0 ? "+" : "−"}${Math.abs(values[i]).toFixed(0)}°/s` : "–",
+        className: hot,
+      });
+      return [label, track, value];
+    }));
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch("/api/state", { cache: "no-store" });
+      render(await response.json());
+    } catch {
+      $("mouse-state").textContent = "Not running";
+      setBadge($("link"), "No connection to GestureGame", "bad");
+    }
+  }
+
+  async function post(path) {
+    actionError = null;
+    try {
+      const response = await fetch(path, { method: "POST" });
+      if (!response.ok) {
+        actionError = (await response.json()).detail || response.statusText;
+        setTimeout(() => { actionError = null; }, 6000);
+      }
+    } catch (error) {
+      actionError = String(error);
+    }
+    refresh();
+  }
+
+  // ---- Settings ---------------------------------------------------------------------------
+
   function buildForm() {
-    options($("axis_x"), Object.entries(AXES).filter(([v]) => v !== "off"));
-    options($("axis_y"), Object.entries(AXES).filter(([v]) => v !== "off"));
-    for (const id of ["axis_yaw", "scroll_axis_y", "scroll_axis_x"]) options($(id), Object.entries(AXES));
-    $("button-fields").replaceChildren(...BUTTONS.map(([bit, name]) => {
+    const { axes, buttons, roles } = info.labels;
+    const signed = Object.entries(axes).filter(([value]) => value !== "off");
+    options($("axis_x"), signed);
+    options($("axis_y"), signed);
+    options($("axis_yaw"), Object.entries(axes));
+    options($("scroll_axis_y"), Object.entries(axes));
+    options($("scroll_axis_x"), Object.entries(axes));
+    options($("orient_forward"), Object.entries(SENSOR));
+    options($("orient_up"), Object.entries(SENSOR));
+    options($("scroll_mode"), Object.entries(SCROLL_MODES));
+    $("pin-fields").replaceChildren(...BUTTON_ORDER.map((bit) => {
       const field = Object.assign(document.createElement("div"), { className: "field" });
-      const select = Object.assign(document.createElement("select"), { id: "btn_" + bit });
-      const label = Object.assign(document.createElement("label"), { textContent: name, htmlFor: select.id });
-      options(select, Object.entries(ROLES));
+      const select = Object.assign(document.createElement("select"), { id: "pin_" + bit });
+      const label = Object.assign(document.createElement("label"), { textContent: buttons[bit], htmlFor: "pin_" + bit });
+      options(select, Object.entries(info.labels.pins));
+      const detect = Object.assign(document.createElement("button"), { id: "detect_" + bit, textContent: "Detect", type: "button" });
+      detect.onclick = () => startDetect(bit);
+      const row = Object.assign(document.createElement("div"), { className: "pinrow" });
+      row.append(Object.assign(document.createElement("span"), { id: "pinlive_" + bit, className: "dot", title: "Lit while this pin is held" }), select, detect);
+      const note = Object.assign(document.createElement("span"), { id: "detect-note_" + bit, className: "hint muted small" });
+      field.append(label, row, note);
+      return field;
+    }));
+    $("button-fields").replaceChildren(...BUTTON_ORDER.map((bit) => {
+      const field = Object.assign(document.createElement("div"), { className: "field" });
+      const label = Object.assign(document.createElement("label"), { textContent: buttons[bit] });
+      const select = Object.assign(document.createElement("select"), { id: "button_" + bit });
+      label.htmlFor = select.id;
+      options(select, Object.entries(roles));
       field.append(label, select);
       return field;
     }));
-    for (const id of [...AXIS_FIELDS, ...BUTTONS.map(([bit]) => "btn_" + bit)]) $(id).addEventListener("change", () => send(id, $(id).value));
-    $("follow_gravity").addEventListener("change", () => send("follow_gravity", $("follow_gravity").checked ? "1" : "0"));
-    for (const id of SLIDERS) {
-      let timer = null;
-      $(id).addEventListener("input", () => {
-        showOutputs();
-        clearTimeout(timer);
-        timer = setTimeout(() => send(id, $(id).value), 120);  // Don't flood the controller while dragging.
-      });
-    }
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #scroll_mode, #orient_forward, #orient_up, input[type=range], #auto_arm, #edge_turn, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #button-fields select, #pin-fields select")
+      .forEach((el) => el.addEventListener("input", changed));
   }
 
   function fillForm(s) {
-    for (const id of AXIS_FIELDS) if (s[id] !== undefined) $(id).value = s[id];
-    for (const id of SLIDERS) if (s[id] !== undefined) $(id).value = s[id];
-    for (const [bit] of BUTTONS) if (s["btn_" + bit] !== undefined) $("btn_" + bit).value = s["btn_" + bit];
-    $("follow_gravity").checked = s.follow_gravity === "1";
-    showOutputs();
-    renderControls();
+    for (const key of AXIS_FIELDS) $(key).value = s[key];
+    for (const key of SLIDERS) $(key).value = s[key];
+    for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
+    for (const bit of BUTTON_ORDER) $("pin_" + bit).value = s.pins[bit];
+    $("auto_arm").checked = s.auto_arm;
+    $("edge_turn").checked = s.edge_turn;
+    for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = s["follow_gravity_" + axis];
+    syncFollowAll();
+    showRoles();
+    updateOutputs();
   }
 
-  function showOutputs() {
-    for (const id of SLIDERS) {
-      const v = Number($(id).value);
-      $(id + "_out").textContent = FORMAT[id] ? FORMAT[id](v) : v.toFixed(1) + "×";
+  const FOLLOW_AXES = ["roll", "pitch", "twist"];
+
+  // Which raw sensor axis is roll (forward), pitch (left = up × forward) and twist (up), from the
+  // Sensor orientation fields. Shown next to the Follow gravity boxes and the X / Y / Z bars.
+  function roles() {
+    const vec = (spec) => [0, 1, 2].map((i) => (i === "xyz".indexOf(spec[1]) ? (spec[0] === "-" ? -1 : 1) : 0));
+    const f = vec($("orient_forward").value), u = vec($("orient_up").value);
+    const l = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]];
+    const name = (v) => { const i = v.findIndex((x) => x !== 0); return i < 0 ? null : (v[i] < 0 ? "−" : "+") + "XYZ"[i]; };
+    return { roll: name(f), pitch: name(l), twist: name(u) };
+  }
+  function showRoles() {
+    const r = roles();
+    for (const role of FOLLOW_AXES) $("role_" + role).textContent = r[role] ? `(sensor ${r[role]})` : "";
+  }
+
+  function syncFollowAll() {  // "All" is checked, unchecked or in between from the three axes.
+    const on = FOLLOW_AXES.filter((axis) => $("follow_gravity_" + axis).checked).length;
+    $("follow_all").checked = on === 3;
+    $("follow_all").indeterminate = on > 0 && on < 3;
+  }
+
+  function readForm() {
+    return {
+      settings_version: info.settings.settings_version,
+      ...Object.fromEntries(AXIS_FIELDS.map((key) => [key, $(key).value])),
+      ...Object.fromEntries(SLIDERS.map((key) => [key, Number($(key).value)])),
+      buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
+      pins: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("pin_" + bit).value])),
+      auto_arm: $("auto_arm").checked,
+      edge_turn: $("edge_turn").checked,
+      ...Object.fromEntries(FOLLOW_AXES.map((axis) => ["follow_gravity_" + axis, $("follow_gravity_" + axis).checked])),
+    };
+  }
+
+  function updateOutputs() {
+    for (const key of SLIDERS) {
+      const value = Number($(key).value);
+      $(key + "_out").textContent = FORMAT[key] ? FORMAT[key](value) : value.toFixed(1) + "×";
     }
-    $("no-move").hidden = BUTTONS.some(([bit]) => $("btn_" + bit).value === "toggle_move");
+    $("no-move").hidden = BUTTON_ORDER.some((bit) => $("button_" + bit).value === "toggle_move");
+    const speed = $("scroll_mode").value === "speed";
+    $("row_scroll_distance").hidden = speed;
+    $("row_scroll_speed").hidden = $("row_scroll_deadzone").hidden = $("row_scroll_acceleration").hidden = !speed;
+    $("row_scroll_smoothing").hidden = speed;  // Speed mode follows the tilt directly.
+    for (const id of ["row_edge_live", "row_edge_angle", "row_edge_angle_y", "row_edge_speed", "row_edge_acceleration"]) {
+      $(id).hidden = !$("edge_turn").checked;
+    }
+    $("scroll_mode_hint").textContent = SCROLL_MODE_HINTS[$("scroll_mode").value] || "";
   }
 
-  function renderControls() {
-    const rows = [["Rotate the wrist", "Moves the pointer while movement is on."],
-                  ...BUTTONS.map(([bit, name]) => [name, ROLES[$("btn_" + bit).value] || "–"])];
-    $("controls").replaceChildren(...rows.map(([a, b]) => {
+  function canonical(value) {
+    if (value === null || typeof value !== "object") return JSON.stringify(value);
+    return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
+  }
+
+  function changed() {
+    syncFollowAll();
+    showRoles();
+    updateOutputs();
+    dirty = canonical(readForm()) !== canonical(info.settings);
+    const clash = $("orient_forward").value[1] === $("orient_up").value[1];
+    $("save").disabled = !dirty || clash;
+    $("save-status").textContent = clash ? "Forward and up must be different sensor axes" : dirty ? "Unsaved changes" : "";
+    $("save-status").className = "small " + (clash ? "err" : "muted");
+    markDirtyGroups();
+  }
+
+  // ---- Collapsible groups ------------------------------------------------------------------
+  // Closed by default; which ones are open is remembered in this browser.
+  const OPEN_KEY = "gesture-game-open-groups";
+  function loadOpen() {
+    try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || "[]")); } catch { return new Set(); }
+  }
+  function saveOpen() {
+    const open = [...document.querySelectorAll("details[data-key]")].filter((d) => d.open).map((d) => d.dataset.key);
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(open)); } catch { /* Not remembered. */ }
+  }
+  function setupFolds() {
+    const open = loadOpen();
+    for (const d of document.querySelectorAll("details[data-key]")) {
+      d.open = open.has(d.dataset.key);
+      d.addEventListener("toggle", saveOpen);
+    }
+    const groups = () => document.querySelectorAll("details.group");
+    $("expand-all").onclick = () => groups().forEach((d) => { d.open = true; });
+    $("collapse-all").onclick = () => groups().forEach((d) => { d.open = false; });
+  }
+  // An orange dot on each closed-or-open group holding unsaved changes.
+  function markDirtyGroups() {
+    const form = readForm(), saved = info.settings, dirtyGroups = new Set();
+    for (const key of Object.keys(form)) {
+      if (canonical(form[key]) === canonical(saved[key])) continue;
+      const element = key === "buttons" ? $("button-fields") : key === "pins" ? $("pin-fields") : $(key);
+      const group = element && element.closest("details.group");
+      if (group) dirtyGroups.add(group);
+    }
+    for (const group of document.querySelectorAll("details.group")) {
+      group.querySelector(".dirty-dot").hidden = !dirtyGroups.has(group);
+    }
+  }
+
+  function renderControls(s) {
+    const { buttons, roles } = info.labels;
+    const rows = [["Rotate the wrist", "Moves the pointer while movement is on. Moving the whole handle does nothing."],
+                  ...BUTTON_ORDER.map((bit) => [buttons[bit], roles[s.buttons[bit]]])];
+    $("controls").replaceChildren(...rows.map(([name, action]) => {
       const tr = document.createElement("tr");
-      tr.append(Object.assign(document.createElement("td"), { textContent: a }), Object.assign(document.createElement("td"), { textContent: b }));
+      tr.append(Object.assign(document.createElement("td"), { textContent: name }),
+                Object.assign(document.createElement("td"), { textContent: action }));
       return tr;
     }));
   }
 
-  // "1.00" from the controller and "1" from a slider are the same value.
-  const same = (a, b) => a === b || (a !== "" && b !== "" && !isNaN(a) && !isNaN(b) && Number(a) === Number(b));
-  function unsaved() { return !!saved && Object.keys({ ...device, ...saved }).some((k) => !same(device[k], saved[k])); }
-  function showSaveState(text, error) {
-    $("save").disabled = !port || !unsaved();
-    $("save-status").textContent = text !== undefined ? text : unsaved() ? "Unsaved changes (trying them on the controller now)" : "";
-    $("save-status").className = "small " + (error ? "err" : "muted");
-  }
-
-  // ---- Serial -----------------------------------------------------------------------------------
-  async function write(lineText) {
-    if (!writer) return;
-    await writer.write(new TextEncoder().encode(lineText + "\n"));
-  }
-  async function send(key, value) {
-    if (!port) return;
-    device[key] = String(value);
-    renderControls();
-    showOutputs();
-    await write(`set ${key} ${value}`);
-    showSaveState();
-  }
-
-  function handleLine(text) {
-    const [kind, ...rest] = text.trim().split(" ");
-    if (kind === "cfg") incoming[rest[0]] = rest.slice(1).join(" ");
-    else if (kind === "end") {
-      device = { ...incoming };
-      if (!saved) saved = { ...incoming };  // Just connected: this is what the controller has stored.
-      incoming = {};
-      fillForm(device);
-      $("form").disabled = false;
-      $("defaults").disabled = false;
-      showSaveState();
-    } else if (kind === "info") $("info").textContent = rest[0] === "gesturegame-mouse" ? `Firmware ${rest[0]} ${rest[1]}` : rest.join(" ");
-    else if (kind === "live") renderLive(rest.map(Number));
-    else if (kind === "saved") { saved = { ...device }; showSaveState("Saved on the controller"); }
-    else if (kind === "err") showSaveState("Controller said: " + rest.join(" "), true);
-  }
-
-  function renderLive([buttons, rx, ry, rz, roll, moving, paused, imu, usb, ble]) {
-    $("buttons").replaceChildren(...BUTTONS.map(([, name], i) =>
-      Object.assign(document.createElement("span"), { className: "pill" + (buttons & (1 << i) ? " down" : ""), textContent: name.split(" ")[0] })));
-    $("imu").textContent = imu ? "Calibrated" : "Calibrating – hold still";
-    $("moving").textContent = paused && moving ? "Paused" : moving ? "Movement on" : "Movement off (press the toggle button)";
-    $("roll").textContent = roll === 999 ? "–" : `${roll > 0 ? "+" : ""}${roll}° (0° = held normally)`;
-    $("transport").textContent = usb ? "This computer over USB" : ble ? "Bluetooth" : "Nothing (connect over USB or pair it in Bluetooth settings)";
-    renderAxes([rx, ry, rz]);
-  }
-
-  function renderAxes(values) {
-    const mags = values.map(Math.abs), hottest = Math.max(...mags) > 20 ? mags.indexOf(Math.max(...mags)) : -1;
-    $("axes").replaceChildren(...["X", "Y", "Z"].flatMap((name, i) => {
-      const hot = i === hottest ? "hot" : "";
-      const track = Object.assign(document.createElement("div"), { className: "track " + hot });
-      const fill = Object.assign(document.createElement("div"), { className: "fill" });
-      const share = Math.min(1, mags[i] / 300) * 50;
-      fill.style.left = (values[i] < 0 ? 50 - share : 50) + "%";
-      fill.style.width = share + "%";
-      track.append(fill);
-      return [Object.assign(document.createElement("span"), { textContent: name, className: hot }), track,
-              Object.assign(document.createElement("span"), { textContent: `${values[i] >= 0 ? "+" : "−"}${mags[i].toFixed(0)}°/s`, className: hot })];
-    }));
-  }
-
-  async function readLoop() {
-    const decoder = new TextDecoder();
-    let buffer = "";
-    reading = true;
-    while (port && port.readable && reading) {
-      const reader = port.readable.getReader();
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let nl;
-          while ((nl = buffer.indexOf("\n")) >= 0) {
-            handleLine(buffer.slice(0, nl));
-            buffer = buffer.slice(nl + 1);
-          }
-        }
-      } catch (error) {
-        break;  // Unplugged.
-      } finally {
-        reader.releaseLock();
-      }
+  function showSettings(reply) {
+    info = reply;
+    fillForm(reply.settings);
+    renderControls(reply.settings);
+    dirty = false;
+    $("save").disabled = true;
+    markDirtyGroups();  // Saved: no group has unsaved changes now.
+    if (reply.load_error) {
+      $("save-status").textContent = reply.load_error;
+      $("save-status").className = "small err";
     }
-    disconnected();
   }
 
-  async function connect() {
+  async function loadSettings() {
+    const response = await fetch("/api/settings", { cache: "no-store" });
+    const reply = await response.json();
+    if (!info) {
+      info = reply;
+      buildForm();
+    }
+    showSettings(reply);
+  }
+
+  async function saveSettings() {
+    $("save").disabled = true;
     try {
-      const chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] });
-      await chosen.open({ baudRate: 115200 });
-      port = chosen;
-      writer = port.writable.getWriter();
-      setBadge($("link"), "Connected", "on");
-      $("how").hidden = true;
-      $("connect").textContent = "Disconnect";
-      $("recalibrate").disabled = false;
-      readLoop();
-      saved = null;
-      await write("get");
-      await write("live on");
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readForm()),
+      });
+      const reply = await response.json();
+      if (!response.ok) throw new Error(typeof reply.detail === "string" ? reply.detail : JSON.stringify(reply.detail));
+      showSettings(reply);
+      $("save-status").textContent = "Saved on the controller";
+      $("save-status").className = "small muted";
     } catch (error) {
-      if (error.name !== "NotFoundError") setBadge($("link"), "Could not connect: " + error.message, "bad");
+      $("save-status").textContent = "Not saved: " + error.message;
+      $("save-status").className = "small err";
+      $("save").disabled = false;
     }
+    refresh();
   }
 
-  async function disconnect() {
-    reading = false;
-    try { await write("live off"); } catch {}
-    try { writer.releaseLock(); } catch {}
-    try { await port.close(); } catch {}
-    disconnected();
-  }
+  $("arm").onclick = () => post("/api/mouse/arm");
+  $("disarm").onclick = () => post("/api/mouse/disarm");
+  $("recalibrate").onclick = () => post("/api/controller/recalibrate");
+  $("save").onclick = saveSettings;
+  $("reload").onclick = () => { dirty = false; location.reload(); };
+  $("defaults").onclick = () => { fillForm(info.defaults); changed(); };
+  window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault(); });
 
-  function disconnected() {
-    if (!port && !writer) return;
-    port = null; writer = null;
-    setBadge($("link"), "Not connected", "");
-    $("how").hidden = false;
-    $("connect").textContent = "Connect";
-    $("recalibrate").disabled = true;
-    $("form").disabled = true;
-    $("defaults").disabled = true;
-    showSaveState(unsaved() ? "Disconnected before saving: the controller keeps the last saved settings after a restart." : "");
-    $("save").disabled = true;
+  $("wizard-go").onclick = wizardGo;
+  $("wizard-cancel").onclick = cancelWizard;
+  setupFolds();
+  $("follow_all").addEventListener("input", () => {
+    for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = $("follow_all").checked;
+    changed();
+  });
+  // Poll 5 times a second, or 20 while waiting for a button press or capturing the orientation,
+  // so a quick tap is not missed.
+  async function poll() {
+    await refresh();
+    setTimeout(poll, detecting || (wizard && wizard.samples) ? 50 : 200);
   }
-
-  // ---- Buttons ----------------------------------------------------------------------------------
-  $("connect").onclick = () => (port ? disconnect() : connect());
-  $("recalibrate").onclick = () => write("recal");
-  $("save").onclick = async () => {
-    $("save").disabled = true;
-    showSaveState("Saving…");
-    await write("save");
-  };
-  $("defaults").onclick = () => write("defaults");  // The controller replies with the defaults (not saved until Save).
-  window.addEventListener("beforeunload", (event) => { if (port && unsaved()) event.preventDefault(); });
-
-  buildForm();
-  renderControls();
-  renderAxes([0, 0, 0]);
-  if (!("serial" in navigator)) {
-    $("unsupported").hidden = false;
-    $("connect").disabled = true;
-  } else {
-    navigator.serial.addEventListener("disconnect", (event) => { if (event.target === port) disconnected(); });
-  }
+  loadSettings().then(poll);
 </script>
 </body>
 </html>

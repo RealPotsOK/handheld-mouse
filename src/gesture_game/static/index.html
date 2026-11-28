@@ -692,6 +692,7 @@
     renderControls(reply.settings);
     dirty = false;
     $("save").disabled = true;
+    markDirtyGroups();  // Saved: no group has unsaved changes now.
     if (reply.load_error) {
       $("save-status").textContent = reply.load_error;
       $("save-status").className = "small err";

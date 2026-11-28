@@ -1,32 +1,32 @@
-// GestureGame controller as a real mouse: USB HID and Bluetooth LE HID, no computer program.
+// GestureGame controller as a real mouse: USB HID and Bluetooth LE HID, no program on the computer.
 //
-// The controller does everything itself and appears to the computer as an ordinary mouse (plus a
-// keyboard for Escape), so it works on any Mac or PC with nothing installed and no Accessibility
-// permission. Settings live on the controller; change them from the GestureGame settings page in
-// Chrome (Web Serial over the USB cable). They are kept when the power is off.
+// Everything the GestureGame Mac app does now runs here on the controller, and it appears to the
+// computer as an ordinary mouse, so it works on any Mac or PC with nothing installed, no terminal
+// and no Accessibility permission: wiring (any button on any pin), sensor orientation, raw sensor
+// axes, follow gravity per roll / pitch / twist, pointer and per-axis speed, acceleration, edge
+// turning, scrolling (follow the motion, or speed like a joystick) and each button's action.
+//
+// Settings live on the controller (kept when the power is off). Change them on the settings page,
+// button-handler/web/mouse-settings.html, opened in Chrome or Edge with the controller plugged in
+// over USB (Web Serial).
 //
 // Arduino IDE, Tools menu (board: XIAO_ESP32S3):
 //   USB Mode:        USB-OTG (TinyUSB)     <- required: makes the USB port a mouse
 //   USB CDC On Boot: Enabled               <- required: the settings page talks over it
 // Upload as usual. If the upload cannot find the port, hold BOOT while plugging in, then upload.
 //
-// Wiring is the same as XIAO_ESP32S3_Controller (GG_LAYOUT 3):
-//   GY-521 SDA -> D4, SCL -> D5, AD0 -> GND. Buttons to GND: top D10, thumb D9, index D0,
-//   middle D8, ring D7.
+// Motion sensor: GY-521 (MPU-6050) SDA -> D4, SCL -> D5, AD0 -> GND. Buttons: any of D0-D3, D6-D10
+// to GND (set which is which on the settings page; defaults: top D10, thumb D9, index D0,
+// middle D8, ring D7).
 //
-// Transport: USB when the controller is plugged into a computer, otherwise Bluetooth (pair
-// "GestureGame Mouse XXXX" in the computer's Bluetooth settings). Never both at once.
+// Transport: USB when plugged into a computer, otherwise Bluetooth (pair "GestureGame Mouse XXXX"
+// in the computer's Bluetooth settings). Never both at once.
 //
-// Default controls (each button's action can be changed on the settings page):
-//   thumb   toggle pointer movement (starts off at power-up, so nothing moves until you press it)
-//   index   left button (hold to drag; the computer handles double-clicks)
-//   middle  right button
-//   ring    hold and rotate to scroll; a quick still tap is a middle click
-//   top     tap: Escape; hold 0.7-2.5 s and release: Back (mouse button 4)
-//
-// Serial protocol (115200, lines): get | set <key> <value> | save | defaults | recal |
-// live on|off | info. Replies: "cfg <key> <value>" ... "end", "ok <key>", "err <message>",
-// "saved", "live ..." (20 per second while on).
+// Serial protocol (115200, one command per line):
+//   info | get | getdefaults | set <key> <value> | set orient <forward> <up> | save | defaults |
+//   recal | live on | live off
+// Replies: "info {json}", "settings {json}", "defaults {json}", "ok <key>", "err <message>",
+// "saved", and "live {json}" 20 times a second while live is on.
 
 #include <Arduino.h>
 #include <BLEDevice.h>
@@ -37,7 +37,6 @@
 #include <Wire.h>
 
 #include "USB.h"
-#include "USBHIDKeyboard.h"
 #include "USBHIDMouse.h"
 
 #if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE == 1
@@ -49,67 +48,85 @@
 
 namespace {
 
-constexpr const char *kFirmware = "gesturegame-mouse 2";
+constexpr const char *kFirmware = "gesturegame-mouse 3";
 
 // Hardware ---------------------------------------------------------------------------------------
-constexpr int kSda = 5;
-constexpr int kScl = 6;
-constexpr int kButtonPins[] = {9, 8, 1, 7, 44};  // D10 top, D9 thumb, D0 index, D8 middle, D7 ring
-constexpr unsigned kButtonCount = 5;
-const char *const kButtonNames[kButtonCount] = {"GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"};
+constexpr int kSda = 5;  // D4
+constexpr int kScl = 6;  // D5
+constexpr int kPinGpio[11] = {1, 2, 3, 4, 5, 6, 43, 44, 7, 8, 9};  // D0..D10 (D4 / D5 are I2C).
+constexpr int kPinCount = 11;
 constexpr int kLedPin = 21;  // Active low.
 constexpr uint8_t kImuAddress = 0x68;
 constexpr uint32_t kSampleIntervalUs = 5000;  // 200 Hz
 constexpr uint32_t kDebounceMs = 15;
-constexpr float kGyroScale = 65.5f;     // LSB per deg/s at +/-500 deg/s
+constexpr float kGyroScale = 32.8f;     // LSB per deg/s at +/-1000 deg/s (fast flicks don't clip).
 constexpr float kAccelScale = 8192.0f;  // LSB per g at +/-4 g
 constexpr unsigned kCalibrationSamples = 200;
 constexpr float kStillRate = 2.5f;
 constexpr unsigned kStillSamplesForTracking = 300;
 constexpr float kBiasTrackingRate = 0.002f;
 
-// Motion (same curve as the GestureGame Mac app) --------------------------------------------------
+bool usablePin(int d) { return d >= 0 && d < kPinCount && d != 4 && d != 5; }
+
+// Motion (the same numbers as the GestureGame Mac app) -------------------------------------------
 constexpr float kGainSlow = 6.0f;    // Counts per degree, slow movement ...
 constexpr float kGainFast = 22.0f;   // ... and fast flicks (at 100 % acceleration).
 constexpr float kGainFlat = 12.0f;   // Every speed at 0 % acceleration.
 constexpr float kFastDps = 150.0f;   // Speed at which the gain reaches kGainFast.
-constexpr float kScrollBase = 0.02f; // Scroll distance 1x: wheel notches per pointer count.
+constexpr float kEdgeSpeedBase = 40.0f;   // Edge speed 1x: counts/s per degree past the edge.
+constexpr float kScrollBase = 0.02f;      // Scroll distance 1x: wheel notches per pointer count.
+constexpr float kScrollSpeedBase = 30.0f; // Scroll speed 1x: px/s per degree past the dead zone ...
+constexpr float kPxPerNotch = 120.0f;     // ... sent as wheel notches of about this many pixels.
+constexpr float kAccelRefDeg = 5.0f;      // Scroll / edge acceleration keeps the speed this far past.
 constexpr float kGravityTauS = 0.5f;
-constexpr float kTapStillDeg = 2.0f;   // A scroll press rotated more than this is not a middle click.
+constexpr float kTapStillDeg = 2.0f;      // A scroll press turned more than this is not a middle click.
 constexpr uint32_t kScrollTapMs = 300;
-constexpr uint32_t kBackMs = 700;      // Escape/Back button held this long: Back ...
-constexpr uint32_t kBackCancelMs = 2500;  // ... longer than this: nothing.
-constexpr uint32_t kBleReportMs = 10;  // Bluetooth reports at most every 10 ms (movement is summed).
+constexpr uint32_t kBleReportMs = 10;     // Bluetooth reports at most every 10 ms (movement is summed).
+
+constexpr int kButtonCount = 5;
+const char *const kButtonNames[kButtonCount] = {"GAZE", "MOVE", "LEFT", "RIGHT", "SCROLL"};
 
 enum Role : uint8_t {
-  kToggleMove, kLeftClick, kRightClick, kScroll, kEscapeBack, kPauseMove,
-  kMiddleClick, kEscape, kBack, kNone, kRoleCount
+  kToggleMove, kLeftClick, kRightClick, kScroll, kPauseMove, kMiddleClick, kBack, kNone, kRoleCount
 };
 const char *const kRoleNames[kRoleCount] = {
-  "toggle_move", "left_click", "right_click", "scroll", "escape_back", "pause_move",
-  "middle_click", "escape", "back", "none"};
+  "toggle_move", "left_click", "right_click", "scroll", "pause_move", "middle_click", "back", "none"};
 
 struct Axis {
-  int8_t index;  // 0 X (roll), 1 Y (pitch), 2 Z (twist), -1 off
-  float sign;
+  int8_t index;  // 0 X, 1 Y, 2 Z (sensor axes), -1 off
+  int8_t sign;
 };
 
+constexpr uint16_t kSettingsVersion = 3;
 struct Settings {
-  Axis axisX{0, 1}, axisY{1, 1}, axisYaw{2, -1};
+  uint16_t version = kSettingsVersion;
+  int8_t pins[kButtonCount] = {10, 9, 0, 8, 7};  // D number of each button, -1 not connected.
+  Axis forward{0, 1}, up{2, 1};                   // Sensor orientation (for follow gravity).
+  Axis axisX{0, 1}, axisY{1, 1}, axisYaw{2, -1};  // Raw sensor axes that move the pointer.
   float pointerSpeed = 1, xSpeed = 1, ySpeed = 1, zSpeed = 1, acceleration = 1;
-  bool followGravity = true;
+  bool followRoll = false, followPitch = true, followTwist = true;
+  bool edgeTurn = false;
+  float edgeAngle = 35, edgeAngleY = 0, edgeSpeed = 1, edgeAcceleration = 0;
   Axis scrollY{1, 1}, scrollX{0, 1};
-  float scrollDistance = 1, scrollSmoothing = 0.08f;
-  uint8_t roles[kButtonCount] = {kEscapeBack, kToggleMove, kLeftClick, kRightClick, kScroll};
+  uint8_t scrollSpeedMode = 0;  // 0 follow the motion, 1 speed (tilt sets a speed).
+  float scrollDistance = 1, scrollSmoothing = 0.08f, scrollSpeed = 1, scrollDeadzone = 2,
+        scrollAcceleration = 0;
+  uint8_t roles[kButtonCount] = {kBack, kToggleMove, kLeftClick, kRightClick, kScroll};
 };
 Settings settings;
 
-// State --------------------------------------------------------------------------------------------
+// State ------------------------------------------------------------------------------------------
+struct Pin {
+  bool raw = false, down = false;
+  uint32_t changedAt = 0;
+};
+Pin pinState[kPinCount];
+
 struct Button {
-  bool raw = false, pressed = false;
-  uint32_t changedAt = 0, pressedAt = 0;
+  bool pressed = false;
+  uint32_t pressedAt = 0;
   double angleAtPress[3]{};
-  bool rotated = false;  // Turned more than kTapStillDeg since the press (scroll button).
+  bool rotated = false;  // Turned more than kTapStillDeg since the press.
 };
 Button button[kButtonCount];
 
@@ -117,28 +134,33 @@ bool imuConfigured = false, imuReady = false;
 uint32_t retryAt = 0, lastSampleUs = 0;
 unsigned calibrationCount = 0, stillSamples = 0;
 float calibrationSum[3]{}, calibrationFirst[3]{}, bias[3]{};
-double angle[3]{};       // Degrees turned since power-up, per sensor axis.
-float rate[3]{};         // Bias-corrected deg/s, this sample.
+double angle[3]{};          // Degrees turned since power-up, per sensor axis.
+float rate[3]{};            // Bias-corrected deg/s, this sample.
 float accelG[3]{};
-float gravity[3]{0, 0, 1};  // Up, in sensor axes (Z up when held normally).
+float gravity[3]{0, 0, 1};  // Up, in sensor axes.
 bool gravityValid = false;
-float sampleDt = 0;      // Seconds since the previous sample, 0 when unknown.
+float sampleDt = 0;         // Seconds since the previous sample, 0 when unknown.
+uint32_t sampleCount = 0, rateWindowMs = 0, rateWindowCount = 0;
+float sampleHz = 0;
 
 bool moving = false;
 float pointerRemainder[2]{}, scrollRemainder[2]{}, scrollVelocity[2]{};
+bool edgeValid = false;            // Edge turning: the centre is set ...
+double edgeAngles[3]{};            // ... at these angles ...
+float edgeUp[3]{};                 // ... with up here.
+float edgeNow[2]{};                // (right, down) degrees from the centre, for the settings page.
+double scrollAngles[3]{};          // Scroll press: angles and up then (speed mode).
+float scrollUp[3]{};
 int32_t pendingX = 0, pendingY = 0, pendingWheel = 0, pendingPan = 0;
 uint8_t heldButtons = 0;   // HID buttons held down by the user.
 uint8_t pulseButtons = 0;  // HID buttons to click once (press in one report, release in the next).
-uint8_t pendingKey = 0;    // Keyboard usage to tap (0x29 Escape).
 
-// Outputs ------------------------------------------------------------------------------------------
+// Outputs ----------------------------------------------------------------------------------------
 USBHIDMouse usbMouse;
-USBHIDKeyboard usbKeyboard;
 volatile bool usbMounted = false;
 
 BLEHIDDevice *hid = nullptr;
 BLECharacteristic *bleMouseInput = nullptr;
-BLECharacteristic *bleKeyboardInput = nullptr;
 volatile bool bleConnected = false;
 volatile bool bleRestartAdvertising = false;
 uint32_t bleLastReport = 0;
@@ -147,9 +169,10 @@ uint8_t bleSentButtons = 0;
 Preferences prefs;
 bool liveOn = false;
 uint32_t liveAt = 0;
-String line;
+char line[160];
+size_t lineLength = 0;
 
-// Bluetooth HID report map: report 1 mouse (5 buttons, X, Y, wheel, AC pan), report 2 keyboard.
+// Bluetooth HID report map: report 1, a mouse with 5 buttons, X, Y, wheel and AC pan.
 const uint8_t kReportMap[] = {
   0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xA1, 0x00,
   0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,
@@ -157,15 +180,89 @@ const uint8_t kReportMap[] = {
   0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x03,
   0x81, 0x06,
   0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
-  0xC0, 0xC0,
-  0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x02,
-  0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
-  0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
-  0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,
-  0xC0};
-constexpr uint8_t kHidEscape = 0x29;
+  0xC0, 0xC0};
 
-// IMU ----------------------------------------------------------------------------------------------
+// Vectors ----------------------------------------------------------------------------------------
+float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+void cross3(const float *a, const float *b, float *out) {
+  const float x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0];
+  out[0] = x;
+  out[1] = y;
+  out[2] = z;
+}
+
+// Which sensor axis (with sign) is forward / left / up: roll / pitch / twist. Left = up x forward.
+void orientation(Axis *roles) {
+  float f[3] = {}, u[3] = {}, l[3];
+  f[settings.forward.index] = settings.forward.sign;
+  u[settings.up.index] = settings.up.sign;
+  cross3(u, f, l);
+  roles[0] = settings.forward;
+  roles[2] = settings.up;
+  for (int8_t i = 0; i < 3; ++i) {
+    if (l[i] != 0) roles[1] = {i, static_cast<int8_t>(l[i] > 0 ? 1 : -1)};
+  }
+}
+
+void toRoles(const Axis *roles, const float *sensor, float *out) {
+  for (int r = 0; r < 3; ++r) out[r] = roles[r].sign * sensor[roles[r].index];
+}
+
+void toSensor(const Axis *roles, const float *role, float *out) {
+  for (int r = 0; r < 3; ++r) out[roles[r].index] = roles[r].sign * role[r];
+}
+
+bool anyFollow() { return settings.followRoll || settings.followPitch || settings.followTwist; }
+
+// Rates or turns (sensor axes) with the chosen roll / pitch / twist following gravity: measured
+// about a level, world-fixed direction (forward made level, left made level, straight up) instead
+// of the controller's own axis, so up / down stays world up / down however it is rolled.
+void followed(const float *in, float *out) {
+  memcpy(out, in, 3 * sizeof(float));
+  if (!anyFollow() || !gravityValid) return;
+  Axis roles[3];
+  orientation(roles);
+  float own[3], up[3];
+  toRoles(roles, in, own);
+  toRoles(roles, gravity, up);
+  const float size = hypotf(up[1], up[2]);
+  if (size < 0.2f) return;  // Pointing straight up or down: level forward is undefined.
+  const float forward[3] = {(1 - up[0] * up[0]) / size, -up[0] * up[1] / size, -up[0] * up[2] / size};
+  float left[3];
+  cross3(up, forward, left);
+  const float *directions[3] = {forward, left, up};
+  const bool chosen[3] = {settings.followRoll, settings.followPitch, settings.followTwist};
+  float role[3];
+  for (int r = 0; r < 3; ++r) role[r] = chosen[r] ? dot3(own, directions[r]) : own[r];
+  toSensor(roles, role, out);
+}
+
+float pick(const Axis &axis, const float *v) { return axis.index < 0 ? 0 : axis.sign * v[axis.index]; }
+
+float rollDegrees(bool &valid) {
+  Axis roles[3];
+  orientation(roles);
+  float g[3];
+  toRoles(roles, gravity, g);
+  valid = gravityValid && hypotf(g[1], g[2]) >= 0.2f;
+  return valid ? degrees(atan2f(g[1], g[2])) : 0;
+}
+
+// The turn since a reference (degrees, sensor axes), without gyro drift where possible: the tilt
+// part comes from how far up (pinned by the accelerometer) has moved since then; only the turn
+// about straight up, which gravity can't see, comes from the gyro.
+void driftFree(const double *since, const float *up0, float *out) {
+  float turned[3];
+  for (int i = 0; i < 3; ++i) turned[i] = static_cast<float>(angle[i] - since[i]);
+  float axis[3];
+  cross3(gravity, up0, axis);
+  const float size = sqrtf(dot3(axis, axis));
+  const float tilt = degrees(atan2f(size, dot3(gravity, up0)));
+  const float aboutUp = dot3(turned, gravity);
+  for (int i = 0; i < 3; ++i) out[i] = (size < 1e-9f ? 0 : axis[i] / size * tilt) + aboutUp * gravity[i];
+}
+
+// IMU --------------------------------------------------------------------------------------------
 bool readRegisters(uint8_t reg, uint8_t *data, size_t count) {
   Wire.beginTransmission(kImuAddress);
   Wire.write(reg);
@@ -185,7 +282,7 @@ bool configureImu() {
   uint8_t identity = 0;
   return readRegisters(0x75, &identity, 1) && identity == 0x68 &&
          writeRegister(0x6B, 0x01) && writeRegister(0x1A, 0x03) && writeRegister(0x19, 4) &&
-         writeRegister(0x1B, 0x08) && writeRegister(0x1C, 0x08);
+         writeRegister(0x1B, 0x10) && writeRegister(0x1C, 0x08);
 }
 
 void restartCalibration() {
@@ -218,9 +315,9 @@ void calibrate(const float *raw) {
 }
 
 void updateGravity() {
-  const float norm = sqrtf(accelG[0] * accelG[0] + accelG[1] * accelG[1] + accelG[2] * accelG[2]);
+  const float norm = sqrtf(dot3(accelG, accelG));
   if (norm < 0.3f) return;
-  float a[3] = {accelG[0] / norm, accelG[1] / norm, accelG[2] / norm};
+  const float a[3] = {accelG[0] / norm, accelG[1] / norm, accelG[2] / norm};
   if (!gravityValid || sampleDt <= 0) {
     memcpy(gravity, a, sizeof(gravity));
     gravityValid = true;
@@ -233,7 +330,7 @@ void updateGravity() {
                 gravity[2] - (wx * gravity[1] - wy * gravity[0]) * sampleDt};
   const float blend = min(1.0f, sampleDt / kGravityTauS);
   for (int i = 0; i < 3; ++i) g[i] += (a[i] - g[i]) * blend;
-  const float size = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+  const float size = sqrtf(dot3(g, g));
   for (int i = 0; i < 3; ++i) gravity[i] = size > 0 ? g[i] / size : g[i];
 }
 
@@ -264,6 +361,7 @@ bool updateImu(uint32_t nowMs, uint32_t nowUs) {
     accelG[axis] = be16(raw + 2 * axis) / kAccelScale;
     gyro[axis] = be16(raw + 8 + 2 * axis) / kGyroScale;
   }
+  ++sampleCount;
   if (!imuReady) {
     calibrate(gyro);
     return false;
@@ -285,19 +383,7 @@ bool updateImu(uint32_t nowMs, uint32_t nowUs) {
   return sampleDt > 0;
 }
 
-// Motion -------------------------------------------------------------------------------------------
-float worldRate(const Axis &axis, const float *r) {
-  if (axis.index < 0) return 0;
-  if (!settings.followGravity || axis.index == 0 || !gravityValid) return axis.sign * r[axis.index];
-  const float size = hypotf(gravity[1], gravity[2]);
-  if (size < 0.2f) return axis.sign * r[axis.index];  // Pointing straight up or down.
-  const float c = gravity[2] / size, s = gravity[1] / size;
-  // Rolled: pitch is pitch*cos + twist*sin of the roll angle and twist the opposite, so up / down
-  // stays world up / down however the controller is rolled.
-  if (axis.index == 1) return axis.sign * (r[1] * c - r[2] * s);
-  return axis.sign * (r[2] * c + r[1] * s);
-}
-
+// Motion -----------------------------------------------------------------------------------------
 void wristMotion(float horizontal, float vertical, float dt, float &dx, float &dy) {
   dx = dy = 0;
   const float speed = hypotf(horizontal, vertical);
@@ -311,69 +397,108 @@ void wristMotion(float horizontal, float vertical, float dt, float &dx, float &d
   dy = vertical * scale;
 }
 
-void scaledRates(float *out) {
-  out[0] = rate[0] * settings.xSpeed;
-  out[1] = rate[1] * settings.ySpeed;
-  out[2] = rate[2] * settings.zSpeed;
+// Speed for a turn past a dead zone or edge, signed; acceleration bends it around kAccelRefDeg.
+float pastSpeed(float degreesTurned, float edge, float perDegree, float accel) {
+  float past = fabsf(degreesTurned) - edge;
+  if (past <= 0) return 0;
+  if (accel > 0) past = kAccelRefDeg * powf(past / kAccelRefDeg, 1 + 2 * accel);
+  return copysignf(past * perDegree, degreesTurned);
 }
 
 bool anyPressedWithRole(uint8_t role) {
-  for (unsigned i = 0; i < kButtonCount; ++i) {
+  for (int i = 0; i < kButtonCount; ++i) {
     if (button[i].pressed && settings.roles[i] == role) return true;
   }
   return false;
 }
 
-void processMotion() {
-  float r[3];
-  scaledRates(r);
-  const float dt = sampleDt;
-  if (anyPressedWithRole(kScroll)) {
-    // Scroll exactly as the pointer would move, on the scroll axes, smoothed, in wheel notches.
-    float dx, dy;
-    wristMotion(worldRate(settings.scrollX, r), worldRate(settings.scrollY, r), dt, dx, dy);
-    const float scale = settings.scrollDistance * kScrollBase;
-    const float wanted[2] = {-dy * scale / dt, dx * scale / dt};  // Wheel + is up, pan + is right.
-    const float tau = settings.scrollSmoothing;
-    const float blend = tau <= 0 ? 1.0f : min(1.0f, dt / tau);
-    for (int i = 0; i < 2; ++i) {
-      scrollVelocity[i] += (wanted[i] - scrollVelocity[i]) * blend;
-      scrollRemainder[i] += scrollVelocity[i] * dt;
-    }
-    const int wheel = static_cast<int>(scrollRemainder[0]), pan = static_cast<int>(scrollRemainder[1]);
-    scrollRemainder[0] -= wheel;
-    scrollRemainder[1] -= pan;
-    pendingWheel += wheel;
-    pendingPan += pan;
-    pointerRemainder[0] = pointerRemainder[1] = 0;
-    return;
-  }
-  scrollVelocity[0] = scrollVelocity[1] = 0;
-  scrollRemainder[0] = scrollRemainder[1] = 0;
-  if (!moving || anyPressedWithRole(kPauseMove)) {
-    pointerRemainder[0] = pointerRemainder[1] = 0;
-    return;
-  }
-  float dx, dy;
-  wristMotion(worldRate(settings.axisX, r) + worldRate(settings.axisYaw, r),
-              worldRate(settings.axisY, r), dt, dx, dy);
-  pointerRemainder[0] += dx;
-  pointerRemainder[1] += dy;
-  const int stepX = static_cast<int>(pointerRemainder[0]), stepY = static_cast<int>(pointerRemainder[1]);
-  pointerRemainder[0] -= stepX;
-  pointerRemainder[1] -= stepY;
-  pendingX += stepX;
-  pendingY += stepY;
+void addPending(float *remainder, float dx, float dy, int32_t &x, int32_t &y) {
+  remainder[0] += dx;
+  remainder[1] += dy;
+  const int stepX = static_cast<int>(remainder[0]), stepY = static_cast<int>(remainder[1]);
+  remainder[0] -= stepX;
+  remainder[1] -= stepY;
+  x += stepX;
+  y += stepY;
 }
 
-// Buttons ------------------------------------------------------------------------------------------
+void scrollMotion(const float *scaled, float dt) {
+  float wanted[2];  // Notches per second: wheel (+ up), pan (+ right).
+  if (settings.scrollSpeedMode) {
+    // Like a joystick: how far it has turned since the button went down sets a steady speed.
+    float turned[3], world[3];
+    driftFree(scrollAngles, scrollUp, turned);
+    followed(turned, world);
+    const float perDegree = settings.scrollSpeed * kScrollSpeedBase / kPxPerNotch;
+    const float right = pastSpeed(pick(settings.scrollX, world), settings.scrollDeadzone, perDegree,
+                                  settings.scrollAcceleration);
+    const float down = pastSpeed(pick(settings.scrollY, world), settings.scrollDeadzone, perDegree,
+                                 settings.scrollAcceleration);
+    scrollVelocity[0] = -down;  // Straight from the tilt: it is an angle, already smooth.
+    scrollVelocity[1] = right;
+  } else {
+    // Exactly the pointer's motion, on the scroll axes, smoothed.
+    float world[3], dx, dy;
+    followed(scaled, world);
+    wristMotion(pick(settings.scrollX, world), pick(settings.scrollY, world), dt, dx, dy);
+    const float scale = settings.scrollDistance * kScrollBase;
+    wanted[0] = -dy * scale / dt;
+    wanted[1] = dx * scale / dt;
+    const float tau = settings.scrollSmoothing;
+    const float blend = tau <= 0 ? 1.0f : min(1.0f, dt / tau);
+    for (int i = 0; i < 2; ++i) scrollVelocity[i] += (wanted[i] - scrollVelocity[i]) * blend;
+  }
+  addPending(scrollRemainder, scrollVelocity[0] * dt, scrollVelocity[1] * dt, pendingWheel, pendingPan);
+}
+
+void processMotion() {
+  const float dt = sampleDt;
+  const float scaled[3] = {rate[0] * settings.xSpeed, rate[1] * settings.ySpeed, rate[2] * settings.zSpeed};
+  if (anyPressedWithRole(kScroll)) {
+    pointerRemainder[0] = pointerRemainder[1] = 0;
+    scrollMotion(scaled, dt);
+    return;
+  }
+  if (!moving || anyPressedWithRole(kPauseMove)) {
+    pointerRemainder[0] = pointerRemainder[1] = 0;
+    edgeValid = false;  // The centre is set again when it resumes.
+    return;
+  }
+  float world[3], dx, dy;
+  followed(scaled, world);
+  wristMotion(pick(settings.axisX, world) + pick(settings.axisYaw, world), pick(settings.axisY, world),
+              dt, dx, dy);
+  if (settings.edgeTurn) {
+    // Past an edge from the centre the pointer keeps moving, like a joystick.
+    if (!edgeValid) {
+      memcpy(edgeAngles, angle, sizeof(angle));
+      memcpy(edgeUp, gravity, sizeof(gravity));
+      edgeValid = true;
+    }
+    float turned[3], turnedWorld[3];
+    driftFree(edgeAngles, edgeUp, turned);
+    followed(turned, turnedWorld);
+    edgeNow[0] = pick(settings.axisX, turnedWorld);
+    edgeNow[1] = pick(settings.axisY, turnedWorld);
+    const float perDegree = settings.edgeSpeed * kEdgeSpeedBase;
+    dx += pastSpeed(edgeNow[0], settings.edgeAngle, perDegree, settings.edgeAcceleration) * dt;
+    if (settings.edgeAngleY > 0) {
+      dy += pastSpeed(edgeNow[1], settings.edgeAngleY, perDegree, settings.edgeAcceleration) * dt;
+    }
+  } else {
+    edgeValid = false;
+  }
+  addPending(pointerRemainder, dx, dy, pendingX, pendingY);
+}
+
+// Buttons ----------------------------------------------------------------------------------------
 float turnedSince(const double *start) {
   float most = 0;
   for (int i = 0; i < 3; ++i) most = max(most, static_cast<float>(fabs(angle[i] - start[i])));
   return most;
 }
 
-void onPress(unsigned index, uint32_t nowMs) {
+void onPress(int index, uint32_t nowMs) {
   Button &b = button[index];
   b.pressedAt = nowMs;
   memcpy(b.angleAtPress, angle, sizeof(angle));
@@ -382,44 +507,51 @@ void onPress(unsigned index, uint32_t nowMs) {
     case kToggleMove:
       moving = !moving;
       pointerRemainder[0] = pointerRemainder[1] = 0;
+      edgeValid = false;
       break;
-    case kEscape: pendingKey = kHidEscape; break;
     case kBack: pulseButtons |= MOUSE_BACKWARD; break;
     case kScroll:
       scrollVelocity[0] = scrollVelocity[1] = 0;
       scrollRemainder[0] = scrollRemainder[1] = 0;
+      memcpy(scrollAngles, angle, sizeof(angle));
+      memcpy(scrollUp, gravity, sizeof(gravity));
       break;
     default: break;
   }
 }
 
-void onRelease(unsigned index, uint32_t nowMs) {
+void onRelease(int index, uint32_t nowMs) {
   const Button &b = button[index];
-  const uint32_t held = nowMs - b.pressedAt;
-  switch (settings.roles[index]) {
-    case kScroll:
-      if (!b.rotated && held <= kScrollTapMs) pulseButtons |= MOUSE_MIDDLE;
-      break;
-    case kEscapeBack:
-      if (held < kBackMs) pendingKey = kHidEscape;
-      else if (held <= kBackCancelMs) pulseButtons |= MOUSE_BACKWARD;
-      break;
-    default: break;
+  if (settings.roles[index] == kScroll && !b.rotated && nowMs - b.pressedAt <= kScrollTapMs) {
+    pulseButtons |= MOUSE_MIDDLE;  // A quick, still tap: middle click.
   }
+}
+
+uint16_t pinsDown() {
+  uint16_t mask = 0;
+  for (int d = 0; d < kPinCount; ++d) mask |= pinState[d].down ? 1u << d : 0;
+  return mask;
 }
 
 void updateButtons(uint32_t nowMs) {
-  for (unsigned index = 0; index < kButtonCount; ++index) {
-    Button &b = button[index];
-    const bool raw = digitalRead(kButtonPins[index]) == LOW;
-    if (raw != b.raw) {
-      b.raw = raw;
-      b.changedAt = nowMs;
+  for (int d = 0; d < kPinCount; ++d) {
+    if (!usablePin(d)) continue;
+    Pin &p = pinState[d];
+    const bool raw = digitalRead(kPinGpio[d]) == LOW;
+    if (raw != p.raw) {
+      p.raw = raw;
+      p.changedAt = nowMs;
     }
+    if (nowMs - p.changedAt >= kDebounceMs) p.down = p.raw;
+  }
+  for (int index = 0; index < kButtonCount; ++index) {
+    Button &b = button[index];
+    const int pin = settings.pins[index];
+    const bool down = usablePin(pin) && pinState[pin].down;
     if (b.pressed && !b.rotated && turnedSince(b.angleAtPress) > kTapStillDeg) b.rotated = true;
-    if (nowMs - b.changedAt < kDebounceMs || b.pressed == raw) continue;
-    b.pressed = raw;
-    if (raw) onPress(index, nowMs);
+    if (down == b.pressed) continue;
+    b.pressed = down;
+    if (down) onPress(index, nowMs);
     else onRelease(index, nowMs);
   }
   heldButtons = 0;
@@ -428,7 +560,7 @@ void updateButtons(uint32_t nowMs) {
   if (anyPressedWithRole(kMiddleClick)) heldButtons |= MOUSE_MIDDLE;
 }
 
-// Output -------------------------------------------------------------------------------------------
+// Output -----------------------------------------------------------------------------------------
 int8_t takeChunk(int32_t &pending) {
   const int32_t chunk = constrain(pending, -127, 127);
   pending -= chunk;
@@ -438,21 +570,10 @@ int8_t takeChunk(int32_t &pending) {
 void clearPending() {
   pendingX = pendingY = pendingWheel = pendingPan = 0;
   pulseButtons = 0;
-  pendingKey = 0;
 }
 
 void sendUsb() {
   static uint8_t sentButtons = 0;
-  static uint8_t keyDown = 0;
-  if (keyDown) {  // Release the key tapped last sample.
-    usbKeyboard.release(keyDown);
-    keyDown = 0;
-  }
-  if (pendingKey == kHidEscape) {
-    usbKeyboard.press(KEY_ESC);
-    keyDown = KEY_ESC;
-    pendingKey = 0;
-  }
   const uint8_t wanted = heldButtons | pulseButtons;
   if (wanted != sentButtons) {
     if (wanted & ~sentButtons) usbMouse.press(wanted & ~sentButtons);
@@ -469,19 +590,6 @@ void sendUsb() {
 }
 
 void sendBle(uint32_t nowMs) {
-  static uint8_t keyDown = 0;
-  uint8_t keyboard[8] = {};
-  if (keyDown) {
-    bleKeyboardInput->setValue(keyboard, sizeof(keyboard));
-    bleKeyboardInput->notify();
-    keyDown = 0;
-  } else if (pendingKey) {
-    keyboard[2] = pendingKey;
-    bleKeyboardInput->setValue(keyboard, sizeof(keyboard));
-    bleKeyboardInput->notify();
-    keyDown = pendingKey;
-    pendingKey = 0;
-  }
   const uint8_t wanted = heldButtons | pulseButtons;
   const bool moved = pendingX || pendingY || pendingWheel || pendingPan;
   if (wanted == bleSentButtons && (!moved || nowMs - bleLastReport < kBleReportMs)) return;
@@ -500,7 +608,7 @@ void sendOutput(uint32_t nowMs) {
   else clearPending();
 }
 
-// Bluetooth ----------------------------------------------------------------------------------------
+// Bluetooth --------------------------------------------------------------------------------------
 class ServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { bleConnected = true; }
   void onDisconnect(BLEServer *) override {
@@ -519,7 +627,6 @@ void startBle() {
   server->setCallbacks(new ServerCallbacks());
   hid = new BLEHIDDevice(server);
   bleMouseInput = hid->inputReport(1);
-  bleKeyboardInput = hid->inputReport(2);
   hid->manufacturer()->setValue(String("GestureGame"));
   hid->pnp(0x02, 0x303A, 0x8001, 0x0100);
   hid->hidInfo(0x00, 0x02);
@@ -535,162 +642,224 @@ void startBle() {
   advertising->start();
 }
 
-// Settings -----------------------------------------------------------------------------------------
-String axisText(const Axis &axis) {
-  if (axis.index < 0) return "off";
-  return String(axis.sign < 0 ? "-" : "+") + "xyz"[axis.index];
+// Settings ---------------------------------------------------------------------------------------
+void axisText(const Axis &axis, char *out) {
+  if (axis.index < 0) {
+    strcpy(out, "off");
+    return;
+  }
+  out[0] = axis.sign < 0 ? '-' : '+';
+  out[1] = "xyz"[axis.index];
+  out[2] = 0;
 }
 
-bool parseAxis(const String &text, Axis &out, bool allowOff) {
-  if (text == "off") {
+bool parseAxis(const char *text, Axis &out, bool allowOff) {
+  if (!strcmp(text, "off")) {
     if (!allowOff) return false;
     out = {-1, 1};
     return true;
   }
-  if (text.length() != 2 || (text[0] != '+' && text[0] != '-')) return false;
-  const int index = String("xyz").indexOf(text[1]);
-  if (index < 0) return false;
-  out = {static_cast<int8_t>(index), text[0] == '-' ? -1.0f : 1.0f};
+  if (strlen(text) != 2 || (text[0] != '+' && text[0] != '-') || !strchr("xyz", text[1]) || !text[1]) return false;
+  out = {static_cast<int8_t>(text[1] - 'x'), static_cast<int8_t>(text[0] == '-' ? -1 : 1)};
   return true;
 }
 
-bool parseNumber(const String &text, float low, float high, float &out) {
+bool parseNumber(const char *text, float low, float high, float &out) {
   char *end = nullptr;
-  const float value = strtof(text.c_str(), &end);
-  if (end == text.c_str() || *end || !(value >= low && value <= high)) return false;
+  const float value = strtof(text, &end);
+  if (end == text || *end || !(value >= low && value <= high)) return false;
   out = value;
   return true;
 }
 
-struct Key {
-  const char *name;  // As on the settings page.
-  const char *nvs;   // Stored under this (NVS keys are at most 15 characters).
-};
-const Key kKeys[] = {
-  {"axis_x", "ax"}, {"axis_y", "ay"}, {"axis_yaw", "ayaw"}, {"pointer_speed", "ps"},
-  {"x_speed", "xs"}, {"y_speed", "ys"}, {"z_speed", "zs"}, {"acceleration", "acc"},
-  {"follow_gravity", "fg"}, {"scroll_axis_y", "sy"}, {"scroll_axis_x", "sx"},
-  {"scroll_distance", "sd"}, {"scroll_smoothing", "ss"},
-  {"btn_GAZE", "b0"}, {"btn_MOVE", "b1"}, {"btn_LEFT", "b2"}, {"btn_RIGHT", "b3"}, {"btn_SCROLL", "b4"}};
+bool parseBool(const char *text, bool &out) {
+  if (!strcmp(text, "true") || !strcmp(text, "1")) out = true;
+  else if (!strcmp(text, "false") || !strcmp(text, "0")) out = false;
+  else return false;
+  return true;
+}
 
-String valueOf(const String &key) {
-  if (key == "axis_x") return axisText(settings.axisX);
-  if (key == "axis_y") return axisText(settings.axisY);
-  if (key == "axis_yaw") return axisText(settings.axisYaw);
-  if (key == "pointer_speed") return String(settings.pointerSpeed, 2);
-  if (key == "x_speed") return String(settings.xSpeed, 2);
-  if (key == "y_speed") return String(settings.ySpeed, 2);
-  if (key == "z_speed") return String(settings.zSpeed, 2);
-  if (key == "acceleration") return String(settings.acceleration, 2);
-  if (key == "follow_gravity") return settings.followGravity ? "1" : "0";
-  if (key == "scroll_axis_y") return axisText(settings.scrollY);
-  if (key == "scroll_axis_x") return axisText(settings.scrollX);
-  if (key == "scroll_distance") return String(settings.scrollDistance, 2);
-  if (key == "scroll_smoothing") return String(settings.scrollSmoothing, 3);
-  for (unsigned i = 0; i < kButtonCount; ++i) {
-    if (key == String("btn_") + kButtonNames[i]) return kRoleNames[settings.roles[i]];
+bool parsePin(const char *text, int8_t &out) {
+  if (!strcmp(text, "none")) {
+    out = -1;
+    return true;
   }
-  return "";
+  if (text[0] != 'D' || !text[1]) return false;
+  char *end = nullptr;
+  const long d = strtol(text + 1, &end, 10);
+  if (*end || !usablePin(static_cast<int>(d))) return false;
+  out = static_cast<int8_t>(d);
+  return true;
+}
+
+int buttonIndex(const char *name) {
+  for (int i = 0; i < kButtonCount; ++i) {
+    if (!strcmp(name, kButtonNames[i])) return i;
+  }
+  return -1;
 }
 
 // Applies one setting; false (and nothing changed) when the key or value is not valid.
-bool applySetting(const String &key, const String &value) {
-  if (key == "axis_x") return parseAxis(value, settings.axisX, false);
-  if (key == "axis_y") return parseAxis(value, settings.axisY, false);
-  if (key == "axis_yaw") return parseAxis(value, settings.axisYaw, true);
-  if (key == "scroll_axis_y") return parseAxis(value, settings.scrollY, true);
-  if (key == "scroll_axis_x") return parseAxis(value, settings.scrollX, true);
-  if (key == "pointer_speed") return parseNumber(value, 0.1f, 5, settings.pointerSpeed);
-  if (key == "x_speed") return parseNumber(value, 0.1f, 5, settings.xSpeed);
-  if (key == "y_speed") return parseNumber(value, 0.1f, 5, settings.ySpeed);
-  if (key == "z_speed") return parseNumber(value, 0.1f, 5, settings.zSpeed);
-  if (key == "acceleration") return parseNumber(value, 0, 1, settings.acceleration);
-  if (key == "scroll_distance") return parseNumber(value, 0.1f, 5, settings.scrollDistance);
-  if (key == "scroll_smoothing") return parseNumber(value, 0, 0.3f, settings.scrollSmoothing);
-  if (key == "follow_gravity") {
-    if (value != "0" && value != "1") return false;
-    settings.followGravity = value == "1";
-    return true;
+bool applySetting(const char *key, const char *value) {
+  Settings &s = settings;
+  if (!strncmp(key, "pins.", 5)) {
+    const int i = buttonIndex(key + 5);
+    return i >= 0 && parsePin(value, s.pins[i]);
   }
-  for (unsigned i = 0; i < kButtonCount; ++i) {
-    if (key != String("btn_") + kButtonNames[i]) continue;
+  if (!strncmp(key, "buttons.", 8)) {
+    const int i = buttonIndex(key + 8);
+    if (i < 0) return false;
     for (uint8_t role = 0; role < kRoleCount; ++role) {
-      if (value == kRoleNames[role]) {
-        settings.roles[i] = role;
+      if (!strcmp(value, kRoleNames[role])) {
+        s.roles[i] = role;
         return true;
       }
     }
     return false;
   }
+  if (!strcmp(key, "orient")) {  // "<forward> <up>": both at once, so they never clash halfway.
+    char forward[8] = {}, up[8] = {};
+    Axis f, u;
+    if (sscanf(value, "%7s %7s", forward, up) != 2 || !parseAxis(forward, f, false) ||
+        !parseAxis(up, u, false) || f.index == u.index) {
+      return false;
+    }
+    s.forward = f;
+    s.up = u;
+    return true;
+  }
+  if (!strcmp(key, "axis_x")) return parseAxis(value, s.axisX, false);
+  if (!strcmp(key, "axis_y")) return parseAxis(value, s.axisY, false);
+  if (!strcmp(key, "axis_yaw")) return parseAxis(value, s.axisYaw, true);
+  if (!strcmp(key, "scroll_axis_y")) return parseAxis(value, s.scrollY, true);
+  if (!strcmp(key, "scroll_axis_x")) return parseAxis(value, s.scrollX, true);
+  if (!strcmp(key, "pointer_speed")) return parseNumber(value, 0.1f, 5, s.pointerSpeed);
+  if (!strcmp(key, "x_speed")) return parseNumber(value, 0.1f, 5, s.xSpeed);
+  if (!strcmp(key, "y_speed")) return parseNumber(value, 0.1f, 5, s.ySpeed);
+  if (!strcmp(key, "z_speed")) return parseNumber(value, 0.1f, 5, s.zSpeed);
+  if (!strcmp(key, "acceleration")) return parseNumber(value, 0, 1, s.acceleration);
+  if (!strcmp(key, "follow_gravity_roll")) return parseBool(value, s.followRoll);
+  if (!strcmp(key, "follow_gravity_pitch")) return parseBool(value, s.followPitch);
+  if (!strcmp(key, "follow_gravity_twist")) return parseBool(value, s.followTwist);
+  if (!strcmp(key, "edge_turn")) return parseBool(value, s.edgeTurn);
+  if (!strcmp(key, "edge_angle")) return parseNumber(value, 5, 90, s.edgeAngle);
+  if (!strcmp(key, "edge_angle_y")) return parseNumber(value, 0, 90, s.edgeAngleY);
+  if (!strcmp(key, "edge_speed")) return parseNumber(value, 0.1f, 5, s.edgeSpeed);
+  if (!strcmp(key, "edge_acceleration")) return parseNumber(value, 0, 1, s.edgeAcceleration);
+  if (!strcmp(key, "scroll_distance")) return parseNumber(value, 0.1f, 5, s.scrollDistance);
+  if (!strcmp(key, "scroll_smoothing")) return parseNumber(value, 0, 0.3f, s.scrollSmoothing);
+  if (!strcmp(key, "scroll_speed")) return parseNumber(value, 0.1f, 5, s.scrollSpeed);
+  if (!strcmp(key, "scroll_deadzone")) return parseNumber(value, 0, 15, s.scrollDeadzone);
+  if (!strcmp(key, "scroll_acceleration")) return parseNumber(value, 0, 1, s.scrollAcceleration);
+  if (!strcmp(key, "scroll_mode")) {
+    if (strcmp(value, "move") && strcmp(value, "speed")) return false;
+    s.scrollSpeedMode = !strcmp(value, "speed");
+    return true;
+  }
   return false;
 }
 
-void loadSettings() {
-  prefs.begin("ggmouse", true);
-  for (const Key &key : kKeys) {
-    if (prefs.isKey(key.nvs)) applySetting(key.name, prefs.getString(key.nvs));
+bool validSettings(const Settings &s) {
+  if (s.version != kSettingsVersion || s.forward.index == s.up.index) return false;
+  for (int i = 0; i < kButtonCount; ++i) {
+    if (s.roles[i] >= kRoleCount || (s.pins[i] != -1 && !usablePin(s.pins[i]))) return false;
   }
+  const Axis axes[] = {s.forward, s.up, s.axisX, s.axisY};
+  for (const Axis &a : axes) {
+    if (a.index < 0 || a.index > 2) return false;
+  }
+  return true;
+}
+
+void loadSettings() {
+  Settings stored;
+  prefs.begin("ggmouse", true);
+  const bool found = prefs.getBytesLength("s3") == sizeof(Settings) &&
+                     prefs.getBytes("s3", &stored, sizeof(Settings)) == sizeof(Settings);
   prefs.end();
+  if (found && validSettings(stored)) settings = stored;
 }
 
 bool saveSettings() {
   if (!prefs.begin("ggmouse", false)) return false;
-  bool ok = true;
-  for (const Key &key : kKeys) ok = prefs.putString(key.nvs, valueOf(key.name)) > 0 && ok;
+  const bool ok = prefs.putBytes("s3", &settings, sizeof(Settings)) == sizeof(Settings);
   prefs.end();
   return ok;
 }
 
-// Serial commands ----------------------------------------------------------------------------------
-void printSettings() {
-  for (const Key &key : kKeys) {
-    Serial.print("cfg ");
-    Serial.print(key.name);
-    Serial.print(' ');
-    Serial.println(valueOf(key.name));
+// The settings as JSON, with the same names as the GestureGame Mac app's settings.
+void printSettings(const char *tag, const Settings &s) {
+  char a[8][4];
+  axisText(s.forward, a[0]);
+  axisText(s.up, a[1]);
+  axisText(s.axisX, a[2]);
+  axisText(s.axisY, a[3]);
+  axisText(s.axisYaw, a[4]);
+  axisText(s.scrollY, a[5]);
+  axisText(s.scrollX, a[6]);
+  Serial.printf("%s {\"settings_version\":3,\"pins\":{", tag);
+  for (int i = 0; i < kButtonCount; ++i) {
+    if (s.pins[i] < 0) Serial.printf("%s\"%s\":\"none\"", i ? "," : "", kButtonNames[i]);
+    else Serial.printf("%s\"%s\":\"D%d\"", i ? "," : "", kButtonNames[i], s.pins[i]);
   }
-  Serial.println("end");
+  Serial.printf("},\"orient_forward\":\"%s\",\"orient_up\":\"%s\",\"axis_x\":\"%s\",\"axis_y\":\"%s\","
+                "\"axis_yaw\":\"%s\",\"pointer_speed\":%g,\"x_speed\":%g,\"y_speed\":%g,\"z_speed\":%g,"
+                "\"acceleration\":%g,",
+                a[0], a[1], a[2], a[3], a[4], s.pointerSpeed, s.xSpeed, s.ySpeed, s.zSpeed, s.acceleration);
+  Serial.printf("\"follow_gravity_roll\":%s,\"follow_gravity_pitch\":%s,\"follow_gravity_twist\":%s,"
+                "\"edge_turn\":%s,\"edge_angle\":%g,\"edge_angle_y\":%g,\"edge_speed\":%g,"
+                "\"edge_acceleration\":%g,",
+                s.followRoll ? "true" : "false", s.followPitch ? "true" : "false",
+                s.followTwist ? "true" : "false", s.edgeTurn ? "true" : "false", s.edgeAngle, s.edgeAngleY,
+                s.edgeSpeed, s.edgeAcceleration);
+  Serial.printf("\"scroll_axis_y\":\"%s\",\"scroll_axis_x\":\"%s\",\"scroll_distance\":%g,"
+                "\"scroll_smoothing\":%g,\"scroll_mode\":\"%s\",\"scroll_speed\":%g,\"scroll_deadzone\":%g,"
+                "\"scroll_acceleration\":%g,\"buttons\":{",
+                a[5], a[6], s.scrollDistance, s.scrollSmoothing, s.scrollSpeedMode ? "speed" : "move",
+                s.scrollSpeed, s.scrollDeadzone, s.scrollAcceleration);
+  for (int i = 0; i < kButtonCount; ++i) {
+    Serial.printf("%s\"%s\":\"%s\"", i ? "," : "", kButtonNames[i], kRoleNames[s.roles[i]]);
+  }
+  Serial.printf("},\"auto_arm\":false}\n");
 }
 
 void printInfo() {
-  Serial.printf("info %s usb=%d ble=%d imu=%d\n", kFirmware, usbMounted ? 1 : 0, bleConnected ? 1 : 0,
-                imuReady ? 1 : 0);
+  Serial.printf("info {\"firmware\":\"%s\",\"usb\":%d,\"ble\":%d,\"imu\":%d}\n", kFirmware, usbMounted ? 1 : 0,
+                bleConnected ? 1 : 0, imuReady ? 1 : 0);
 }
 
-void handleCommand(String command) {
-  command.trim();
-  if (command == "get") {
-    printInfo();
-    printSettings();
-  } else if (command.startsWith("set ")) {
-    const String rest = command.substring(4);
-    const int space = rest.indexOf(' ');
-    const String key = space < 0 ? rest : rest.substring(0, space);
-    const String value = space < 0 ? "" : rest.substring(space + 1);
-    if (applySetting(key, value)) {
-      Serial.print("ok ");
-      Serial.println(key);
-    } else {
-      Serial.print("err invalid ");
-      Serial.print(key);
-      Serial.print(' ');
-      Serial.println(value);
+// Serial commands --------------------------------------------------------------------------------
+void handleCommand(char *command) {
+  while (*command == ' ') ++command;
+  if (!strcmp(command, "get")) {
+    printSettings("settings", settings);
+  } else if (!strcmp(command, "getdefaults")) {
+    printSettings("defaults", Settings());
+  } else if (!strncmp(command, "set ", 4)) {
+    char *key = command + 4;
+    char *space = strchr(key, ' ');
+    const char *value = "";
+    if (space) {
+      *space = 0;
+      value = space + 1;
     }
-  } else if (command == "save") {
+    if (applySetting(key, value)) Serial.printf("ok %s\n", key);
+    else Serial.printf("err invalid %s %s\n", key, value);
+  } else if (!strcmp(command, "save")) {
     Serial.println(saveSettings() ? "saved" : "err could not save");
-  } else if (command == "defaults") {
+  } else if (!strcmp(command, "defaults")) {
     settings = Settings();
-    printSettings();
-  } else if (command == "recal") {
+    printSettings("settings", settings);
+  } else if (!strcmp(command, "recal")) {
     restartCalibration();
     Serial.println("ok recal");
-  } else if (command == "live on") {
+  } else if (!strcmp(command, "live on")) {
     liveOn = true;
-  } else if (command == "live off") {
+  } else if (!strcmp(command, "live off")) {
     liveOn = false;
-  } else if (command == "info") {
+  } else if (!strcmp(command, "info")) {
     printInfo();
-  } else if (command.length()) {
+  } else if (*command) {
     Serial.println("err unknown command");
   }
 }
@@ -699,32 +868,45 @@ void readCommands() {
   while (Serial.available()) {
     const char c = static_cast<char>(Serial.read());
     if (c == '\n' || c == '\r') {
-      if (line.length()) handleCommand(line);
-      line = "";
-    } else if (line.length() < 120) {
-      line += c;
+      line[lineLength] = 0;
+      if (lineLength) handleCommand(line);
+      lineLength = 0;
+    } else if (lineLength < sizeof(line) - 1) {
+      line[lineLength++] = c;
     }
   }
 }
 
 void sendLive(uint32_t nowMs) {
-  if (!liveOn || nowMs - liveAt < 50 || Serial.availableForWrite() < 96) return;
+  if (nowMs - rateWindowMs >= 1000) {
+    sampleHz = (sampleCount - rateWindowCount) * 1000.0f / (nowMs - rateWindowMs);
+    rateWindowMs = nowMs;
+    rateWindowCount = sampleCount;
+  }
+  if (!liveOn || nowMs - liveAt < 50 || Serial.availableForWrite() < 320) return;
   liveAt = nowMs;
   uint8_t pressed = 0;
-  for (unsigned i = 0; i < kButtonCount; ++i) pressed |= button[i].pressed ? 1 << i : 0;
-  // Roll from upright in degrees (999 when pointing straight up or down: no roll).
-  const float roll = gravityValid && hypotf(gravity[1], gravity[2]) >= 0.2f
-                         ? degrees(atan2f(gravity[1], gravity[2])) : 999.0f;
-  Serial.printf("live %u %.1f %.1f %.1f %.0f %d %d %d %d %d\n", pressed, rate[0], rate[1], rate[2],
-                roll, moving ? 1 : 0, anyPressedWithRole(kPauseMove) ? 1 : 0,
-                imuReady ? 1 : 0, usbMounted ? 1 : 0, bleConnected ? 1 : 0);
+  for (int i = 0; i < kButtonCount; ++i) pressed |= button[i].pressed ? 1 << i : 0;
+  bool rollValid;
+  const float roll = rollDegrees(rollValid);
+  char rollText[12], edgeText[32];
+  if (rollValid) snprintf(rollText, sizeof(rollText), "%.0f", roll);
+  else strcpy(rollText, "null");
+  if (edgeValid && settings.edgeTurn && moving) snprintf(edgeText, sizeof(edgeText), "[%.1f,%.1f]", edgeNow[0], edgeNow[1]);
+  else strcpy(edgeText, "null");
+  Serial.printf("live {\"pins\":%u,\"buttons\":%u,\"rates\":[%.1f,%.1f,%.1f],\"angle\":[%.2f,%.2f,%.2f],"
+                "\"accel\":[%.3f,%.3f,%.3f],\"roll\":%s,\"edge\":%s,\"moving\":%d,\"paused\":%d,\"imu\":%d,"
+                "\"found\":%d,\"usb\":%d,\"ble\":%d,\"hz\":%.0f}\n",
+                pinsDown(), pressed, rate[0], rate[1], rate[2], angle[0], angle[1], angle[2], accelG[0],
+                accelG[1], accelG[2], rollText, edgeText, moving ? 1 : 0, anyPressedWithRole(kPauseMove) ? 1 : 0,
+                imuReady ? 1 : 0, imuConfigured ? 1 : 0, usbMounted ? 1 : 0, bleConnected ? 1 : 0, sampleHz);
 }
 
-// LED ----------------------------------------------------------------------------------------------
+// LED --------------------------------------------------------------------------------------------
 void updateLed(uint32_t nowMs) {
   bool on;
-  if (!imuConfigured) on = (nowMs / 100) % 2;           // Fast blink: no IMU.
-  else if (!imuReady) on = (nowMs / 400) % 2;           // Slow blink: hold still, calibrating.
+  if (!imuConfigured) on = (nowMs / 100) % 2;             // Fast blink: no motion sensor.
+  else if (!imuReady) on = (nowMs / 400) % 2;             // Slow blink: hold still, calibrating.
   else if (moving) on = !anyPressedWithRole(kPauseMove);  // Lit while the pointer follows the wrist.
   else on = !usbMounted && !bleConnected && (nowMs % 1000) < 120;  // Waiting for a computer.
   digitalWrite(kLedPin, on ? LOW : HIGH);
@@ -740,13 +922,14 @@ void setup() {
     digitalWrite(kLedPin, HIGH);
     delay(120);
   }
-  for (int pin : kButtonPins) pinMode(pin, INPUT_PULLUP);
+  for (int d = 0; d < kPinCount; ++d) {
+    if (usablePin(d)) pinMode(kPinGpio[d], INPUT_PULLUP);
+  }
   loadSettings();
 
   USB.productName("GestureGame Mouse");
   USB.manufacturerName("GestureGame");
   usbMouse.begin();
-  usbKeyboard.begin();
   Serial.begin(115200);
   USB.begin();
 

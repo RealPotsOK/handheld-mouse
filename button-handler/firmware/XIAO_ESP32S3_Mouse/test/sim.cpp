@@ -10,7 +10,6 @@
 #include "BLESecurity.h"
 #include "USB.h"
 #include "USBHIDMouse.h"
-#include "USBHIDKeyboard.h"
 
 // Simulated world --------------------------------------------------------------------------------
 uint64_t simUs = 0;
@@ -51,7 +50,7 @@ size_t TwoWire::requestFrom(uint8_t, size_t count) {
   else if (reg == 0x3B) {
     for (int i = 0; i < 3; ++i) put16((int16_t)lroundf(simGravity[i] * 8192));
     put16(0);
-    for (int i = 0; i < 3; ++i) put16((int16_t)lroundf((simRate[i] + gyroBias[i]) * 65.5f));
+    for (int i = 0; i < 3; ++i) put16((int16_t)lroundf((simRate[i] + gyroBias[i]) * 32.8f));
   }
   return rx.size() == count ? count : 0;
 }
@@ -62,9 +61,9 @@ TwoWire Wire;
 std::vector<std::pair<std::string, std::string>> nvs;
 bool Preferences::begin(const char *, bool) { return true; }
 void Preferences::end() {}
-bool Preferences::isKey(const char *k) { for (auto &e : nvs) if (e.first == k) return true; return false; }
-String Preferences::getString(const char *k) { for (auto &e : nvs) if (e.first == k) return String(e.second.c_str()); return String(); }
-size_t Preferences::putString(const char *k, const String &v) { for (auto &e : nvs) if (e.first == k) { e.second = v.s; return v.length() + 1; } nvs.push_back({k, v.s}); return v.length() + 1; }
+size_t Preferences::getBytesLength(const char *k) { for (auto &e : nvs) if (e.first == k) return e.second.size(); return 0; }
+size_t Preferences::getBytes(const char *k, void *out, size_t n) { for (auto &e : nvs) if (e.first == k) { size_t m = std::min(n, e.second.size()); memcpy(out, e.second.data(), m); return m; } return 0; }
+size_t Preferences::putBytes(const char *k, const void *d, size_t n) { std::string v((const char *)d, n); for (auto &e : nvs) if (e.first == k) { e.second = v; return n; } nvs.push_back({k, v}); return n; }
 
 // Serial.
 std::string serialIn, serialOut;
@@ -77,7 +76,7 @@ void HWCDC::print(const String &s) { serialOut += s.s; }
 void HWCDC::print(char c) { serialOut += c; }
 void HWCDC::println(const char *s) { serialOut += s; serialOut += "\n"; }
 void HWCDC::println(const String &s) { serialOut += s.s; serialOut += "\n"; }
-int HWCDC::printf(const char *f, ...) { char b[256]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b, f, a); va_end(a); serialOut += b; return n; }
+int HWCDC::printf(const char *f, ...) { char b[1024]; va_list a; va_start(a, f); int n = vsnprintf(b, sizeof b, f, a); va_end(a); serialOut += b; return n; }
 HWCDC Serial;
 
 // USB.
@@ -96,9 +95,6 @@ void USBHIDRelativeMouse::begin() {}
 void USBHIDRelativeMouse::press(uint8_t b) { mouseButtons |= b; events.push_back("down " + std::to_string(b)); }
 void USBHIDRelativeMouse::release(uint8_t b) { mouseButtons &= ~b; events.push_back("up " + std::to_string(b)); }
 void USBHIDRelativeMouse::move(int8_t x, int8_t y, int8_t w, int8_t p) { moveX += x; moveY += y; wheel += w; pan += p; ++moves; }
-void USBHIDKeyboard::begin() {}
-size_t USBHIDKeyboard::press(uint8_t k) { events.push_back("key " + std::to_string(k)); return 1; }
-size_t USBHIDKeyboard::release(uint8_t) { return 1; }
 
 // BLE (not used by the USB tests, but must link).
 BLEUUID BLEService::getUUID() { return {}; }
@@ -141,13 +137,17 @@ void run(float seconds) {
     stepWorld((simUs - before) / 1e6f);
   }
 }
-const int TOP = 9, THUMB = 8, INDEX = 1, MIDDLE = 7, RING = 44;
+// GPIO of the default pins: top D10, thumb D9, index D0, middle D8, ring D7.
+const int TOP = 9, THUMB = 8, INDEX = 1, MIDDLE = 7, RING = 44, D3 = 4;
 void press(int pin, float hold) { pinLow[pin] = true; run(hold); pinLow[pin] = false; run(0.05f); }
 void turn(float x, float y, float z) { simRate[0] = x; simRate[1] = y; simRate[2] = z; }
 void level() {  // Put the controller back upright and let its gravity estimate settle.
   simGravity[0] = 0; simGravity[1] = 0; simGravity[2] = 1; turn(0, 0, 0); run(3.0f);
 }
 void reset() { moveX = moveY = wheel = pan = moves = 0; events.clear(); }
+void send(const char *text) { serialOut.clear(); serialIn = text; run(0.02f); }
+bool has(const std::string &text) { return serialOut.find(text) != std::string::npos; }
+bool event(const char *name) { for (auto &e : events) if (e == name) return true; return false; }
 int fails = 0;
 #define CHECK(cond, ...) do { bool ok_ = (cond); printf("%s  ", ok_ ? "ok  " : "FAIL"); printf(__VA_ARGS__); printf("\n"); if (!ok_) ++fails; } while (0)
 
@@ -158,81 +158,127 @@ int main() {
   setup();
   run(1.5f);  // Held still: gyro calibrates.
   CHECK(imuReady, "gyro calibrated after 1.5 s still (bias %.2f %.2f %.2f)", bias[0], bias[1], bias[2]);
-  serialIn = "set axis_yaw off\n"; run(0.02f);  // Like the user's setup: twist is not an extra left/right.
+  send("set axis_yaw off\n");  // Twist is not an extra left / right for these checks.
 
   reset(); turn(60, 0, 0); run(0.3f); turn(0, 0, 0);
   CHECK(moves == 0, "movement starts off: rolling sends nothing (%d moves)", moves);
+  level();
 
   press(THUMB, 0.05f);
   CHECK(moving, "thumb press turns movement on");
   reset(); turn(40, 0, 0); run(0.2f); turn(0, 0, 0); run(0.05f);
-  long right = moveX;
-  CHECK(right > 30 && moveY == 0, "roll right moves right: dx=%ld dy=%ld", moveX, moveY);
+  CHECK(moveX > 30 && moveY == 0, "roll right (sensor +X) moves right: dx=%ld dy=%ld", moveX, moveY);
   level();
   reset(); turn(0, 40, 0); run(0.2f); turn(0, 0, 0); run(0.05f);
   CHECK(moveY > 30 && labs(moveX) <= 1, "pitch down moves down: dx=%ld dy=%ld", moveX, moveY);
   long down = moveY;
+  send("set axis_x +z\n");
+  level();
+  reset(); turn(0, 0, 40); run(0.2f); turn(0, 0, 0); run(0.05f);
+  CHECK(moveX > 30, "axes are raw sensor axes: left / right on +Z, a turn about Z moves right: dx=%ld", moveX);
+  send("set axis_x +x\n");
 
-  reset(); pinLow[RING] = false;
-  pinLow[MIDDLE] = false;
-  // Pause (set the ring to pause_move from the settings protocol).
-  serialIn = "set btn_SCROLL pause_move\n"; run(0.02f);
-  CHECK(serialOut.find("ok btn_SCROLL") != std::string::npos, "settings protocol: set a button action");
+  // Wiring: any button on any pin.
+  send("set pins.MOVE D3\n");
+  CHECK(has("ok pins.MOVE"), "settings protocol: move a button to another pin");
+  press(THUMB, 0.05f);
+  CHECK(moving, "the old thumb pin does nothing now");
+  press(D3, 0.05f);
+  CHECK(!moving, "D3 toggles movement now");
+  press(D3, 0.05f);
+  send("set pins.MOVE D4\n");
+  CHECK(has("err invalid pins.MOVE"), "D4 is the motion sensor's: refused");
+  send("set pins.MOVE D9\n");
+  serialOut.clear(); serialIn = "live on\n"; pinLow[MIDDLE] = true; run(0.2f); pinLow[MIDDLE] = false; run(0.05f);
+  CHECK(has("\"pins\":256"), "live: pressed pins for Detect (D8 = 256)");
+  send("live off\n");
+  events.clear();
+
+  // Pause while held.
+  send("set buttons.SCROLL pause_move\n");
   reset(); pinLow[RING] = true; run(0.05f); turn(40, 40, 0); run(0.2f); turn(0, 0, 0); pinLow[RING] = false; run(0.05f);
   CHECK(moveX == 0 && moveY == 0, "pause button held: nothing moves (%ld, %ld)", moveX, moveY);
-  serialIn = "set btn_SCROLL scroll\n"; run(0.02f);
+  send("set buttons.SCROLL scroll\n");
+  level();
 
-  // Scroll: ring held + pitch up scrolls up (wheel +), pointer still.
+  // Scrolling, following the motion: ring held + turn up scrolls up, pointer still.
   reset(); pinLow[RING] = true; run(0.05f); turn(0, -40, 0); run(0.4f); turn(0, 0, 0); run(0.3f); pinLow[RING] = false; run(0.05f);
   CHECK(wheel > 0 && moveX == 0 && moveY == 0, "ring + turn up scrolls up, pointer still: wheel=%ld", wheel);
-  bool middle = false; for (auto &e : events) if (e == "down 4") middle = true;
-  CHECK(!middle, "scrolling release is not a middle click");
-
+  CHECK(!event("down 4"), "scrolling release is not a middle click");
+  level();
   reset(); press(RING, 0.1f);
-  middle = false; for (auto &e : events) if (e == "down 4") middle = true;
-  bool middleUp = false; for (auto &e : events) if (e == "up 4") middleUp = true;
-  CHECK(middle && middleUp, "quick still ring tap = middle click");
+  CHECK(event("down 4") && event("up 4"), "quick still ring tap = middle click");
 
+  // Scrolling, speed (joystick): a held tilt keeps scrolling, back where pressed stops.
+  send("set scroll_mode speed\nset scroll_deadzone 2\nset scroll_speed 4\n");
+  reset(); pinLow[RING] = true; run(0.05f); turn(0, -50, 0); run(0.2f); turn(0, 0, 0); run(0.5f);
+  long w0 = wheel; run(1.0f);
+  // 10 deg up, 8 past the dead zone x 4 x 30 px/s per degree / 120 px per notch = 8 notches/s.
+  CHECK(wheel - w0 >= 7 && wheel - w0 <= 9 && moveX == 0, "speed scroll: a held 10 deg tilt keeps scrolling up, %ld notches/s", wheel - w0);
+  turn(0, 50, 0); run(0.2f); turn(0, 0, 0); run(0.5f);
+  long w1 = wheel; run(1.0f);
+  CHECK(wheel == w1, "speed scroll: back where it was pressed stops (%ld)", wheel - w1);
+  pinLow[RING] = false; run(0.05f);
+  send("set scroll_mode move\n");
+  level();
+
+  // Clicks and Back.
   reset(); press(INDEX, 0.1f);
   CHECK(usbMounted, "plugged in before setup(): the firmware knows it is on USB");
   CHECK(events.size() == 2 && events[0] == "down 1" && events[1] == "up 1", "index = left click (%zu events)", events.size());
   reset(); pinLow[INDEX] = true; run(0.05f); turn(40, 0, 0); run(0.2f); turn(0, 0, 0); pinLow[INDEX] = false; run(0.05f);
   CHECK(moveX > 30 && mouseButtons == 0, "hold index and turn = drag, then released");
-
   reset(); press(TOP, 0.2f);
-  CHECK(events.size() == 1 && events[0] == "key 177", "top tap = Escape key (%s)", events.empty() ? "-" : events[0].c_str());
-  reset(); press(TOP, 1.2f);
-  bool back = false; for (auto &e : events) if (e == "down 8") back = true;
-  CHECK(back, "top held 1.2 s = Back (mouse button 4)");
-  reset(); press(TOP, 3.0f);
-  CHECK(events.empty(), "top held 3 s = nothing");
-
-  // Follow gravity: rolled 90 degrees right, twist moves up/down.
-  press(THUMB, 0.05f); CHECK(!moving, "thumb again turns movement off");
+  CHECK(event("down 8") && event("up 8"), "top = Back (mouse button 4) click");
   level();
-  turn(180, 0, 0); run(0.5f); turn(0, 0, 0); run(0.5f);  // Roll 90 deg with movement off.
-  press(THUMB, 0.05f);
+
+  // Follow gravity: rolled 90 degrees right, twist moves up / down (pitch and twist follow).
+  turn(180, 0, 0); run(0.5f); turn(0, 0, 0); run(1.5f);  // Roll 90 deg.
   reset(); turn(0, 0, -40); run(0.2f); turn(0, 0, 0); run(0.05f);
   CHECK(labs(moveY - down) <= 3 && labs(moveX) <= 3, "rolled 90: twist moves up/down like pitch did: dy=%ld (pitch gave %ld), dx=%ld", moveY, down, moveX);
   reset(); turn(0, 40, 0); run(0.2f); turn(0, 0, 0); run(0.05f);
-  CHECK(labs(moveY) <= 3 && labs(moveX) <= 3, "rolled 90: pitch no longer moves up/down (or sideways, extra twist off): dy=%ld dx=%ld", moveY, moveX);
-  serialIn = "set axis_yaw -z\n"; run(0.02f);
+  CHECK(labs(moveY) <= 3, "rolled 90: pitch no longer moves up/down: dy=%ld", moveY);
+  send("set follow_gravity_pitch false\n");
   reset(); turn(0, 40, 0); run(0.2f); turn(0, 0, 0); run(0.05f);
-  CHECK(labs(moveX) > 30 && labs(moveY) <= 3, "rolled 90 with twist as extra left/right: pitch now moves sideways: dx=%ld", moveX);
-  serialIn = "set axis_yaw off\n"; run(0.02f);
+  CHECK(moveY > 30, "pitch unchecked: pitch moves up/down whatever the roll: dy=%ld", moveY);
+  send("set follow_gravity_pitch true\n");
   level();
 
-  // Settings: save, reload after power cycle, protocol output.
-  serialOut.clear(); serialIn = "set pointer_speed 2\nset axis_y -y\nset scroll_axis_x off\nsave\nget\n"; run(0.02f);
-  CHECK(serialOut.find("saved") != std::string::npos && serialOut.find("cfg pointer_speed 2.00") != std::string::npos, "set + save + get");
-  serialOut.clear(); serialIn = "set axis_x sideways\nset pointer_speed 50\n"; run(0.02f);
-  CHECK(serialOut.find("err invalid axis_x") != std::string::npos && serialOut.find("err invalid pointer_speed") != std::string::npos, "bad values are refused");
+  // Edge turning: past the edge it keeps moving, like a joystick.
+  send("set edge_turn true\nset edge_angle 20\n");
+  press(THUMB, 0.05f); press(THUMB, 0.05f);  // Off and on again: the centre is here.
+  CHECK(moving, "movement on");
+  reset(); turn(100, 0, 0); run(0.3f); turn(0, 0, 0); run(0.3f);  // 30 deg right: 10 past.
+  long x0 = moveX; run(1.0f);
+  CHECK(labs(moveX - x0 - 400) <= 25, "edge turning: held 10 deg past the edge, keeps moving right %ld counts/s (400)", moveX - x0);
+  turn(-100, 0, 0); run(0.3f); turn(0, 0, 0); run(0.3f);
+  long x1 = moveX; run(1.0f);
+  CHECK(moveX == x1, "edge turning: back at the centre it stops (%ld)", moveX - x1);
+  serialOut.clear(); serialIn = "live on\n"; run(0.1f);
+  CHECK(has("\"edge\":["), "live: how far from the centre, for the page");
+  send("live off\nset edge_turn false\n");
+  level();
+
+  // Settings: JSON, refusals, save and load at the next power-up.
+  send("get\n");
+  CHECK(has("settings {\"settings_version\":3,\"pins\":{\"GAZE\":\"D10\",\"MOVE\":\"D9\"") && has("\"buttons\":{\"GAZE\":\"back\"")
+        && has("\"scroll_mode\":\"move\"") && has("\"edge_angle\":20,") && has("\"pointer_speed\":1,"), "get: the settings as JSON (%.80s...)", serialOut.c_str());
+  send("set axis_x sideways\nset pointer_speed 50\nset orient +x +x\n");
+  CHECK(has("err invalid axis_x") && has("err invalid pointer_speed") && has("err invalid orient"), "bad values (and forward = up) are refused");
+  send("set orient -z +x\nset pointer_speed 2.2\nset axis_y -y\nset scroll_axis_x off\nsave\n");
+  CHECK(has("ok orient") && has("saved"), "set + save");
   settings = Settings(); loadSettings();
-  CHECK(settings.pointerSpeed == 2 && settings.axisY.sign < 0 && settings.scrollX.index < 0, "saved settings load at the next power-up");
-  reset(); turn(0, 40, 0); run(0.2f); turn(0, 0, 0); run(0.05f);
-  CHECK(moveY < -30, "reversed up/down axis applies: dy=%ld", moveY);
+  CHECK(settings.pointerSpeed == 2.2f && settings.axisY.sign < 0 && settings.scrollX.index < 0 && settings.forward.index == 2 &&
+        settings.forward.sign < 0 && settings.up.index == 0, "saved settings load at the next power-up");
+  send("get\n");
+  CHECK(has("\"pointer_speed\":2.2,") && has("\"orient_forward\":\"-z\""), "get shows them");
+  send("getdefaults\n");
+  CHECK(has("defaults {") && has("\"pointer_speed\":1,") && settings.pointerSpeed == 2.2f, "getdefaults: the defaults, without changing anything");
+  send("set orient +x +z\nset pointer_speed 1\nset axis_y +y\n");
+  level();
   serialOut.clear(); serialIn = "live on\n"; run(0.2f);
-  CHECK(serialOut.find("live ") != std::string::npos, "live stream for the settings page: %s", serialOut.substr(0, serialOut.find('\n')).c_str());
+  CHECK(has("live {\"pins\":") && has("\"imu\":1") && has("\"roll\":0"), "live stream for the settings page: %.120s", serialOut.c_str());
+  send("live off\n");
 
   // Unplugged and no Bluetooth connection: nothing is queued up.
   simUsbMounted = false;
@@ -241,17 +287,13 @@ int main() {
   // Bluetooth (on battery): reports at most every 10 ms, movement summed, clicks press + release.
   bleConnected = true; bleReports.clear(); level(); bleReports.clear();
   turn(40, 0, 0); run(0.2f); turn(0, 0, 0); run(0.05f);
-  long bleX = 0; size_t mouseReports = 0;
-  for (auto &r : bleReports) if (r.size() == 5) { bleX += (int8_t)r[1]; ++mouseReports; }
-  CHECK(bleX > 30 && mouseReports <= 26, "Bluetooth: roll right moves right: dx=%ld in %zu reports (<= 100/s)", bleX, mouseReports);
+  long bleX = 0; size_t reports = 0;
+  for (auto &r : bleReports) if (r.size() == 5) { bleX += (int8_t)r[1]; ++reports; }
+  CHECK(bleX > 30 && reports <= 26, "Bluetooth: roll right moves right: dx=%ld in %zu reports (<= 100/s)", bleX, reports);
   bleReports.clear(); press(INDEX, 0.1f);
   bool bleDown = false, bleUp = false;
   for (auto &r : bleReports) if (r.size() == 5) { if (r[0] & 1) bleDown = true; else if (bleDown) bleUp = true; }
   CHECK(bleDown && bleUp, "Bluetooth: index click = left down then up");
-  bleReports.clear(); press(TOP, 0.2f);
-  bool esc = false, escUp = false;
-  for (auto &r : bleReports) if (r.size() == 8) { if (r[2] == 0x29) esc = true; else if (esc) escUp = true; }
-  CHECK(esc && escUp, "Bluetooth: top tap = Escape key down then up");
   printf("\n%s (%d failed)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails ? 1 : 0;
 }

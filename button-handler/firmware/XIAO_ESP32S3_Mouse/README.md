@@ -1,11 +1,16 @@
 # GestureGame Mouse firmware
 
-Makes the controller a real mouse. It plugs in (USB) or pairs (Bluetooth) like any mouse and works
-on any Mac or PC with nothing installed, no terminal and no Accessibility permission. All the
-movement logic runs on the controller, and its settings are stored on it.
+Makes the controller a real mouse with everything the GestureGame Mac app does built in. It plugs
+in (USB) or pairs (Bluetooth) like any mouse and works on any Mac or PC with nothing running: no
+terminal, no `uv run gesture-game`, no Accessibility permission. Settings are stored on the
+controller and changed from a web page in Chrome.
 
-`XIAO_ESP32S3_Controller` (the firmware the GestureGame Mac app reads) is unchanged; flash that one
-again to go back to the Mac app.
+Built in: wiring (any button on any pin), sensor orientation, raw sensor axes, follow gravity per
+roll / pitch / twist, pointer and per-axis speed, acceleration, edge turning, scrolling (follow the
+motion, or speed like a joystick, with dead zone and acceleration), and each button's action.
+
+`XIAO_ESP32S3_Controller` (the firmware the Mac app reads) is unchanged; flash that one again to go
+back to the Mac app.
 
 ## Flash it
 
@@ -15,9 +20,25 @@ again to go back to the Mac app.
    - **USB CDC On Boot: Enabled** (the settings page talks over it)
 
    The sketch refuses to compile with a message naming the setting if either is wrong.
-3. Select the port and Upload. If the upload can't find the board (likely the first time after
-   this firmware, because the USB port is now a mouse), hold **BOOT** while plugging it in, then
-   upload again.
+3. Select the port and Upload. If the upload can't find the board (likely after this firmware is
+   on it, because the USB port is now a mouse), hold **BOOT** while plugging it in, then upload
+   again.
+
+If you paired an earlier version over Bluetooth, remove "GestureGame Mouse" from the computer's
+Bluetooth settings and pair it again (this version is a mouse only, no keyboard).
+
+## Set it up
+
+1. Open `button-handler/web/mouse-settings.html` **in Chrome or Edge** (drag the file into a Chrome
+   window, or right-click it in Finder > Open With > Google Chrome; Safari and Firefox can't talk
+   to the controller).
+2. Plug the controller in with USB, select **Connect** and pick it from the list.
+3. To bring over what you set up in the Mac app, select **Load app settings** and pick
+   `data/controller-settings.json` from the GestureGame folder. Check it, then **Save**.
+
+It is the same page as the Mac app's (wiring with Detect, Detect orientation, the live X / Y / Z
+bars, edge turning, scrolling, buttons), and **Save** stores everything on the controller. It works
+the same afterwards on any computer, over USB or Bluetooth.
 
 ## Use it
 
@@ -26,8 +47,8 @@ again to go back to the Mac app.
 - **Bluetooth:** on battery (or plugged into a charger), pair **GestureGame Mouse XXXX** in the
   computer's Bluetooth settings once; it reconnects by itself after that. When it is plugged into
   a computer over USB it uses USB only.
-- Pointer movement starts **off**: press the thumb button to turn it on (the LED lights while the
-  pointer follows your wrist) and again to turn it off.
+- Pointer movement starts **off** at power-up: press the button set to Toggle pointer movement (the
+  thumb by default) to turn it on.
 
 | LED | Meaning |
 | --- | --- |
@@ -37,37 +58,30 @@ again to go back to the Mac app.
 | On | Pointer movement on |
 | Flash once a second | Not connected to a computer (USB or Bluetooth) |
 
-Default controls (each can be changed): thumb toggles movement; index left click (hold to drag);
-middle finger right click; ring hold and rotate to scroll, quick still tap for middle click; top
-tap for Escape, hold 0.7–2.5 s for Back.
-
-## Change the settings
-
-Open `button-handler/web/mouse-settings.html` **in Chrome or Edge** (drag the file into a Chrome
-window, or right-click it in Finder > Open With > Google Chrome; Safari and Firefox can't talk to
-the controller). Plug the controller in with USB, select **Connect** and pick it from the list.
-
-Changes apply to the controller at once so you can try them; **Save to controller** stores them on
-it (they survive power-off). The settings are the same as in the Mac app: axes, follow gravity,
-pointer and per-axis speed, acceleration, scroll axes, distance and smoothing, and each button's
-action (including pause while held).
-
 ## Differences from the Mac app
 
-- **Scrolling** uses mouse-wheel notches, like any mouse. How far a notch scrolls (and macOS's
-  wheel acceleration) is up to the computer, so it is less fine-grained than the Mac app's pixel
-  scrolling. If it scrolls the wrong way (for example with natural scrolling), pick the reversed
-  scroll axis.
+- **Scrolling** uses mouse-wheel notches, like any mouse, so very slow scrolling steps instead of
+  gliding (the Mac app sends pixel scrolls). How far a notch scrolls, and macOS's wheel
+  acceleration, are up to the computer. If it scrolls the wrong way (for example with natural
+  scrolling), pick the reversed scroll axis.
 - **The computer's own pointer acceleration** applies on top of the controller's. For the most
-  predictable feel, turn it off (macOS: System Settings > Mouse > Advanced > Pointer acceleration)
-  and set the controller's Acceleration to taste.
-- **Back** is mouse button 4, which most browsers and apps understand. Safari and Finder ignore it
-  (the Mac app sent Cmd+[ there).
-- Stepping through right-click menus with the ring is not available (it needed macOS
-  Accessibility).
+  predictable feel (and in games), turn it off (macOS: System Settings > Mouse > Advanced > Pointer
+  acceleration) and set the controller's Acceleration to taste.
+- **No keyboard:** Escape is not available, and **Back** is mouse button 4, which browsers and most
+  apps understand (Safari and Finder don't).
+- Stepping through right-click menus with the ring is not available, and there is no arming:
+  the controller is always a mouse (Toggle pointer movement turns it on and off).
+- The gyro range is ±1000°/s (the Mac app firmware uses ±500°/s), so fast flicks don't clip.
+
+## Changing the page
+
+`mouse-settings.html` is built from the Mac app's page (`src/gesture_game/static/index.html`) by
+`scripts/build-mouse-page.py`, which puts a Web Serial layer in front of it. Edit the app's page,
+then run `uv run python scripts/build-mouse-page.py`.
 
 ## Tests
 
 `test/run.sh` runs this firmware on a computer (g++, no ESP32) with a simulated motion sensor,
-buttons, USB and Bluetooth, and checks what it sends: movement, toggle, pause, scrolling, clicks,
-drag, Escape / Back timing, follow gravity when rolled, saving settings and the Bluetooth reports.
+buttons, USB and Bluetooth, and checks what it sends: movement on raw axes, wiring on other pins,
+toggle, pause, both scroll modes, clicks, drag, Back, follow gravity when rolled, edge turning,
+the settings protocol (JSON, refusals, save and load) and the Bluetooth reports.
