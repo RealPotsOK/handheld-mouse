@@ -98,8 +98,9 @@ class MouseSettings:
     scroll_rate: float = 30.0     # Speed mode: scroll px/s per degree of tilt past the dead zone ...
     scroll_deadzone_deg: float = 2.0  # ... which is this many degrees (no scrolling within it) ...
     scroll_max: float = 6000.0    # ... up to this many px/s.
-    scroll_acceleration: bool = False  # Speed mode: speed grows with the square of the tilt instead,
-    scroll_accel_ref_deg: float = 5.0  # matching the plain speed this far past the dead zone.
+    scroll_acceleration: float = 0.0   # Speed mode, 0-1: speed grows with the tilt to the power
+    scroll_accel_ref_deg: float = 5.0  # 1 + 2 x this (0.5: squared), matching the plain speed this
+                                       # far past the dead zone: slower below it, faster above.
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
     pins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PINS))  # Button -> pin.
     orient_forward: str = "+x"    # Sensor axis pointing forward (the roll axis) ...
@@ -643,8 +644,9 @@ class MouseController:
         past = abs(degrees) - settings.scroll_deadzone_deg
         if past <= 0:
             return 0.0
-        if settings.scroll_acceleration:  # Slower for small tilts, faster for big ones.
-            past *= past / settings.scroll_accel_ref_deg
+        if settings.scroll_acceleration > 0:  # Slower for small tilts, faster for big ones.
+            ref = settings.scroll_accel_ref_deg
+            past = ref * (past / ref) ** (1 + 2 * settings.scroll_acceleration)
         return math.copysign(min(settings.scroll_max, past * settings.scroll_rate), degrees)
 
     def _update_gravity(self, accel_mg, rates, dt: float | None) -> None:

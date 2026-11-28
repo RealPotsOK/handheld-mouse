@@ -25,8 +25,8 @@ assert set(Role.__args__) == set(ROLES)  # type: ignore[attr-defined]
 # Scroll distance 1x: scroll pixels per point the pointer would move for the same rotation. Scrolling
 # the pointer's full distance was far too fast; 1x is what felt right in testing.
 SCROLL_BASE = 0.02
-# Scroll speed 1x (speed mode): scroll px/s per degree of tilt past the dead zone (30 was too fast).
-SCROLL_SPEED_BASE = 6.0
+# Scroll speed 1x (speed mode): scroll px/s per degree of tilt past the dead zone.
+SCROLL_SPEED_BASE = 30.0
 
 # Shown on the page.
 BUTTON_LABELS = {"GAZE": "Top", "MOVE": "Thumb", "LEFT": "Index finger", "RIGHT": "Middle finger",
@@ -50,7 +50,7 @@ AXIS_LABELS = {  # Raw sensor axes.
     "off": "Off",
 }
 # 2: every axis setting is a raw sensor axis (1: in forward / left / up terms).
-# 3: scroll speed 1x is a fifth of what it was (SCROLL_SPEED_BASE 30 -> 6).
+# 3: (briefly scroll speed 1x was a fifth; it is back, so nothing to convert.)
 SETTINGS_VERSION = 3
 
 
@@ -87,7 +87,8 @@ class ControllerSettings(BaseModel):
     scroll_mode: Literal["move", "speed"] = "move"  # Follow the motion, or tilt sets a speed.
     scroll_speed: float = Field(1.0, ge=0.1, le=5.0)  # Speed mode: 1x = SCROLL_SPEED_BASE px/s per degree.
     scroll_deadzone: float = Field(2.0, ge=0.0, le=15.0)  # Speed mode: degrees of tilt that do nothing.
-    scroll_acceleration: bool = False  # Speed mode: speed grows with the square of the tilt.
+    scroll_acceleration: float = Field(0.0, ge=0.0, le=1.0)  # Speed mode: 0 = speed in step with the
+    # tilt; more makes small tilts slower and big ones faster (50% = with the square of the tilt).
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
 
@@ -112,6 +113,9 @@ class ControllerSettings(BaseModel):
             old = bool(data.pop("follow_gravity"))
             data.setdefault("follow_gravity_pitch", old)
             data.setdefault("follow_gravity_twist", old)
+        # Scroll acceleration was briefly on / off: on is the square of the tilt, 50 %.
+        if isinstance(data.get("scroll_acceleration"), bool):
+            data["scroll_acceleration"] = 0.5 if data["scroll_acceleration"] else 0.0
         # ... or briefly per controller axis X / Y / Z.
         for axis, role in (("x", "roll"), ("y", "pitch"), ("z", "twist")):
             if "follow_gravity_" + axis in data:
@@ -185,8 +189,6 @@ def upgrade(data: Any) -> Any:
     data = to_sensor_axes(data)
     if data.get("settings_version", 1) < 3:
         data = dict(data)
-        if isinstance(data.get("scroll_speed"), (int, float)):  # Same px/s at the new 1x.
-            data["scroll_speed"] = min(5.0, round(data["scroll_speed"] * 30.0 / SCROLL_SPEED_BASE, 3))
         data["settings_version"] = 3
     return data
 

@@ -888,7 +888,7 @@ def test_speed_mode_ignores_a_tilt_inside_the_dead_zone():
 
 def test_speed_mode_acceleration_is_slower_for_small_tilts_and_faster_for_big_ones():
     def speed(tilt, accel):
-        rig = Rig(replace(SPEED, scroll_deadzone_deg=0.0, scroll_acceleration=accel)).armed()
+        rig = Rig(replace(SPEED, scroll_deadzone_deg=0.0, scroll_acceleration=0.5 if accel else 0.0)).armed()
         rig.run(1, buttons=SCROLL)
         rig.run(20, buttons=SCROLL, rate=(0, -tilt / 0.1, 0))  # Tilt up over 0.1 s, then hold.
         start = scroll_total(rig)
@@ -951,3 +951,17 @@ def test_speed_mode_tilt_does_not_creep_with_gyro_bias():
     stopped = scroll_total(rig)
     rig.run(200, buttons=SCROLL)
     assert abs(scroll_total(rig) - stopped) <= 2  # ... stops.
+
+
+def test_speed_mode_acceleration_amount_bends_the_curve_more():
+    def speed(tilt, amount):
+        rig = Rig(replace(SPEED, scroll_deadzone_deg=0.0, scroll_acceleration=amount)).armed()
+        rig.run(1, buttons=SCROLL)
+        rig.run(20, buttons=SCROLL, rate=(0, -tilt / 0.1, 0))
+        start = scroll_total(rig)
+        rig.run(200, buttons=SCROLL)
+        return scroll_total(rig) - start
+    linear = speed(10, 0.0)
+    assert speed(10, 1.0) == pytest.approx(linear * 4, abs=4)  # Cubed: (10 / 5)^3 x 5 = 4x linear.
+    assert speed(10, 0.25) < speed(10, 0.5) < speed(10, 1.0)
+    assert speed(2.5, 1.0) < speed(2.5, 0.5) < speed(2.5, 0.0)
