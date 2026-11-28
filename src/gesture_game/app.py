@@ -8,7 +8,6 @@ Those settings are saved to data/controller-settings.json and loaded at the next
 from __future__ import annotations
 
 import argparse
-import asyncio
 import hashlib
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
@@ -132,23 +131,6 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     async def page():
         return (STATIC / "index.html").read_text(encoding="utf-8").replace("__PAGE_VERSION__", page_version)
-
-    @app.post("/api/debug/scroll-test", dependencies=[Depends(require_local)])
-    async def scroll_test(count: int = 8, px: int = 1, gap_ms: int = 80, axis: str = "y", tap: int = 0,
-                          wheels: int = 2, continuous: int = 1, phase: int = 0, fields: int = 0):
-        """Diagnostic: post `count` scroll events of `px` pixels, built as asked, to whatever is
-        under the pointer (see /wheel-test)."""
-        sink = mouse.sink
-        if not hasattr(sink, "scroll_variant"):
-            raise HTTPException(409, "Scroll test needs macOS mouse output")
-        options = {"tap": tap, "wheels": wheels, "continuous": continuous, "fields": bool(fields)}
-        for index in range(count):
-            vertical, horizontal = (-px, 0) if axis == "y" else (0, -px)
-            sink.scroll_variant(vertical, horizontal, phase=(1 if index == 0 else 2) if phase else None, **options)
-            await asyncio.sleep(gap_ms / 1000)
-        if phase:
-            sink.scroll_variant(0, 0, phase=4, **options)
-        return {"ok": True}
 
     @app.get("/wheel-test", response_class=HTMLResponse)
     async def wheel_test():

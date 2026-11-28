@@ -68,6 +68,7 @@ _DELTA_Y = 5
 # per controller frame) then scrolls whole pages at a time.
 _SCROLL_IS_CONTINUOUS = 88
 _HID_EVENT_TAP = 0
+_SESSION_EVENT_TAP = 1
 _SCROLL_UNIT_PIXEL = 0
 
 
@@ -105,9 +106,6 @@ class MacOSMouseSink:
         )
         self._set_field = bind(
             services, "CGEventSetIntegerValueField", [void_p, ctypes.c_uint32, ctypes.c_int64], None
-        )
-        self._set_double = bind(
-            services, "CGEventSetDoubleValueField", [void_p, ctypes.c_uint32, ctypes.c_double], None
         )
         self._post = bind(services, "CGEventPost", [ctypes.c_uint32, void_p], None)
         self._release = bind(foundation, "CFRelease", [void_p], None)
@@ -161,11 +159,11 @@ class MacOSMouseSink:
         bounds = self._bounds(display)
         return bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height
 
-    def _send(self, event) -> None:
+    def _send(self, event, tap: int = _HID_EVENT_TAP) -> None:
         if not event:
             raise MouseOutputError("macOS could not create a mouse event")
         try:
-            self._post(_HID_EVENT_TAP, event)
+            self._post(tap, event)
         finally:
             self._release(event)
 
@@ -189,27 +187,11 @@ class MacOSMouseSink:
         event = self._scroll_event(None, _SCROLL_UNIT_PIXEL, 2, vertical, horizontal, 0)
         if event:
             self._set_field(event, _SCROLL_IS_CONTINUOUS, 1)  # Exact pixels, no wheel acceleration.
-        self._send(event)
-
-
-    def scroll_variant(self, vertical: int, horizontal: int, *, tap: int = 0, wheels: int = 2,
-                       continuous: int = 1, phase: int | None = None, fields: bool = False) -> None:
-        """Diagnostic: one scroll event built a few different ways (see /api/debug/scroll-test)."""
-        event = self._scroll_event(None, _SCROLL_UNIT_PIXEL, wheels, vertical, horizontal, 0)
-        if not event:
-            raise MouseOutputError("macOS could not create a scroll event")
-        try:
-            if continuous:
-                self._set_field(event, _SCROLL_IS_CONTINUOUS, 1)
-            if phase is not None:
-                self._set_field(event, 99, phase)  # kCGScrollWheelEventScrollPhase
-            if fields:
-                self._set_field(event, 11, 0)  # kCGScrollWheelEventDeltaAxis1 (lines)
-                self._set_double(event, 93, vertical / 10)  # FixedPtDeltaAxis1 (lines)
-                self._set_double(event, 96, float(vertical))  # PointDeltaAxis1 (pixels)
-            self._post(tap, event)
-        finally:
-            self._release(event)
+        # Into the login session, not the HID level: tested on this Mac, every up / down scroll
+        # posted at the HID level reached apps as a 120 px wheel notch whatever its size (something
+        # there treats it as a mouse wheel), so slow scrolling jumped. From the session tap a 1 px
+        # scroll arrives as 1 px.
+        self._send(event, _SESSION_EVENT_TAP)
 
 
 class DisabledMouseSink:
