@@ -214,7 +214,10 @@
     <div class="field" id="row_scroll_deadzone"><label for="scroll_deadzone">Dead zone</label>
       <div class="slider"><input type="range" id="scroll_deadzone" min="0" max="15" step="0.5"><output id="scroll_deadzone_out"></output></div>
       <span class="hint muted small">How far you can tilt from where you pressed before it starts scrolling, so a steady hand stays still.</span></div>
-    <div class="field"><label for="scroll_smoothing">Scroll smoothing</label>
+    <div class="field" id="row_scroll_acceleration"><label for="scroll_acceleration">Acceleration</label>
+      <label class="check" style="padding:0; font-weight:400"><input type="checkbox" id="scroll_acceleration">
+        <span class="muted small">Small tilts scroll slowly and bigger tilts much faster (speed grows with the square of the tilt; the same as without it 5° past the dead zone).</span></label></div>
+    <div class="field" id="row_scroll_smoothing"><label for="scroll_smoothing">Scroll smoothing</label>
       <div class="slider"><input type="range" id="scroll_smoothing" min="0" max="0.3" step="0.01"><output id="scroll_smoothing_out"></output></div>
       <span class="hint muted small">Averages the scroll motion over this long so it glides instead of jumping. Higher is smoother but trails your hand a little; 0 is off.</span></div>
     </details>
@@ -527,7 +530,7 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #scroll_mode, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #button-fields select, #pin-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #scroll_mode, #scroll_acceleration, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #button-fields select, #pin-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
@@ -537,6 +540,7 @@
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
     for (const bit of BUTTON_ORDER) $("pin_" + bit).value = s.pins[bit];
     $("auto_arm").checked = s.auto_arm;
+    $("scroll_acceleration").checked = s.scroll_acceleration;
     for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = s["follow_gravity_" + axis];
     syncFollowAll();
     showRoles();
@@ -573,6 +577,7 @@
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
       pins: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("pin_" + bit).value])),
       auto_arm: $("auto_arm").checked,
+      scroll_acceleration: $("scroll_acceleration").checked,
       ...Object.fromEntries(FOLLOW_AXES.map((axis) => ["follow_gravity_" + axis, $("follow_gravity_" + axis).checked])),
     };
   }
@@ -585,7 +590,8 @@
     $("no-move").hidden = BUTTON_ORDER.some((bit) => $("button_" + bit).value === "toggle_move");
     const speed = $("scroll_mode").value === "speed";
     $("row_scroll_distance").hidden = speed;
-    $("row_scroll_speed").hidden = $("row_scroll_deadzone").hidden = !speed;
+    $("row_scroll_speed").hidden = $("row_scroll_deadzone").hidden = $("row_scroll_acceleration").hidden = !speed;
+    $("row_scroll_smoothing").hidden = speed;  // Speed mode follows the tilt directly.
     $("scroll_mode_hint").textContent = SCROLL_MODE_HINTS[$("scroll_mode").value] || "";
   }
 

@@ -97,6 +97,8 @@ class MouseSettings:
     scroll_rate: float = 30.0     # Speed mode: scroll px/s per degree of tilt past the dead zone ...
     scroll_deadzone_deg: float = 2.0  # ... which is this many degrees (no scrolling within it) ...
     scroll_max: float = 6000.0    # ... up to this many px/s.
+    scroll_acceleration: bool = False  # Speed mode: speed grows with the square of the tilt instead,
+    scroll_accel_ref_deg: float = 5.0  # matching the plain speed this far past the dead zone.
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
     pins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PINS))  # Button -> pin.
     orient_forward: str = "+x"    # Sensor axis pointing forward (the roll axis) ...
@@ -556,7 +558,9 @@ class MouseController:
             self._scroll_tilt[0] += right * dt
             self._scroll_tilt[1] += down * dt
             speed_x, speed_y = (self._tilt_speed(tilt) for tilt in self._scroll_tilt)
-            wanted = (-speed_y, -speed_x)  # px/s
+            # Straight from the tilt, no smoothing: the tilt is an angle, so it is already smooth,
+            # and averaging the speed only made it lag (felt like a dead zone).
+            self._scroll_velocity = [-speed_y, -speed_x]  # px/s
         else:
             # Exactly the pointer's motion, on the scroll axes, sent as scrolling instead.
             rates = self._scaled_rates(rates)
@@ -564,11 +568,11 @@ class MouseController:
             down = self._world_rate(self._scroll_y, rates) if self._scroll_y else 0.0
             dx, dy = self._wrist_motion(right, down, dt)
             wanted = (-dy * settings.scroll_scale / dt, -dx * settings.scroll_scale / dt)  # px/s
-        # Smooth it: jitter and uneven frames otherwise come out as uneven little jumps. The
-        # average keeps the total distance; it only spreads it out over scroll_smoothing_s.
-        tau = settings.scroll_smoothing_s
-        blend = 1.0 if tau <= 0 else min(1.0, dt / tau)
-        self._scroll_velocity = [v + (w - v) * blend for v, w in zip(self._scroll_velocity, wanted, strict=True)]
+            # Smooth it: jitter and uneven frames otherwise come out as uneven little jumps. The
+            # average keeps the total distance; it only spreads it out over scroll_smoothing_s.
+            tau = settings.scroll_smoothing_s
+            blend = 1.0 if tau <= 0 else min(1.0, dt / tau)
+            self._scroll_velocity = [v + (w - v) * blend for v, w in zip(self._scroll_velocity, wanted, strict=True)]
         self._scroll_remainder[0] += self._scroll_velocity[0] * dt
         self._scroll_remainder[1] += self._scroll_velocity[1] * dt
         steps = [int(value) for value in self._scroll_remainder]
@@ -582,6 +586,8 @@ class MouseController:
         past = abs(degrees) - settings.scroll_deadzone_deg
         if past <= 0:
             return 0.0
+        if settings.scroll_acceleration:  # Slower for small tilts, faster for big ones.
+            past *= past / settings.scroll_accel_ref_deg
         return math.copysign(min(settings.scroll_max, past * settings.scroll_rate), degrees)
 
     def _update_gravity(self, accel_mg, rates, dt: float | None) -> None:

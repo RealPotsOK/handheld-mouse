@@ -90,9 +90,11 @@ The **Settings** section of the page has:
 - **Scroll mode**: **Follow the motion** (default) scrolls exactly the way the pointer would move.
   **Speed** works like a joystick: press the scroll button, tilt up a little and it keeps scrolling
   up at a steady speed until you tilt back to where you pressed or let go; tilt further to scroll
-  faster. **Scroll speed** (1× = 30 px/s per degree) and **Dead zone** (default 2°, how far you can
-  tilt from where you pressed before it scrolls) set it up. The scroll axes and follow gravity apply
-  in both modes.
+  faster. **Scroll speed** (1× = 6 px/s per degree), **Dead zone** (default 2°, how far you can
+  tilt from where you pressed before it scrolls) and **Acceleration** (speed grows with the square
+  of the tilt: slower for small tilts, the same 5° past the dead zone, faster beyond) set it up. It
+  follows the tilt directly, so Scroll smoothing only applies to Follow the motion. The scroll axes
+  and follow gravity apply in both modes.
 - **Scroll distance** (Follow the motion): how far the page scrolls for a rotation (1× scrolls 2% of the distance the
   pointer would move for the same rotation). Pointer speed, the axis speeds and acceleration apply
   to scrolling too.

@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -882,3 +883,23 @@ def test_speed_mode_ignores_a_tilt_inside_the_dead_zone():
     rig.run(4, buttons=SCROLL)  # A new press starts from zero again.
     rig.run(200, buttons=SCROLL)
     assert scroll_total(rig) == 0
+
+
+def test_speed_mode_acceleration_is_slower_for_small_tilts_and_faster_for_big_ones():
+    def speed(tilt, accel):
+        rig = Rig(replace(SPEED, scroll_deadzone_deg=0.0, scroll_acceleration=accel)).armed()
+        rig.run(20, buttons=SCROLL, rate=(0, -tilt / 0.1, 0))  # Tilt up over 0.1 s, then hold.
+        start = scroll_total(rig)
+        rig.run(200, buttons=SCROLL)  # 1 s.
+        return scroll_total(rig) - start
+    assert speed(2, True) == pytest.approx(speed(2, False) * 2 / 5, abs=2)    # 2° past: 40 %.
+    assert speed(5, True) == pytest.approx(speed(5, False), abs=2)            # 5° past: the same.
+    assert speed(10, True) == pytest.approx(speed(10, False) * 2, abs=3)      # 10° past: twice.
+
+
+def test_speed_mode_has_no_smoothing_lag():
+    rig = Rig(replace(SPEED, scroll_smoothing_s=0.3, scroll_deadzone_deg=0.0)).armed()
+    rig.run(20, buttons=SCROLL, rate=(0, -100, 0))  # 10° up.
+    start = scroll_total(rig)
+    rig.run(40, buttons=SCROLL)  # The very next 0.2 s already runs at full speed: 10 x 30 x 0.2.
+    assert scroll_total(rig) - start == pytest.approx(60, abs=2)

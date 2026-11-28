@@ -25,8 +25,8 @@ assert set(Role.__args__) == set(ROLES)  # type: ignore[attr-defined]
 # Scroll distance 1x: scroll pixels per point the pointer would move for the same rotation. Scrolling
 # the pointer's full distance was far too fast; 1x is what felt right in testing.
 SCROLL_BASE = 0.02
-# Scroll speed 1x (speed mode): scroll px/s per degree of tilt past the dead zone.
-SCROLL_SPEED_BASE = 30.0
+# Scroll speed 1x (speed mode): scroll px/s per degree of tilt past the dead zone (30 was too fast).
+SCROLL_SPEED_BASE = 6.0
 
 # Shown on the page.
 BUTTON_LABELS = {"GAZE": "Top", "MOVE": "Thumb", "LEFT": "Index finger", "RIGHT": "Middle finger",
@@ -49,7 +49,9 @@ AXIS_LABELS = {  # Raw sensor axes.
     "+z": "Z", "-z": "Z reversed (−Z)",
     "off": "Off",
 }
-SETTINGS_VERSION = 2  # 2: every axis setting is a raw sensor axis (1: in forward / left / up terms).
+# 2: every axis setting is a raw sensor axis (1: in forward / left / up terms).
+# 3: scroll speed 1x is a fifth of what it was (SCROLL_SPEED_BASE 30 -> 6).
+SETTINGS_VERSION = 3
 
 
 PIN_LABELS = {
@@ -85,6 +87,7 @@ class ControllerSettings(BaseModel):
     scroll_mode: Literal["move", "speed"] = "move"  # Follow the motion, or tilt sets a speed.
     scroll_speed: float = Field(1.0, ge=0.1, le=5.0)  # Speed mode: 1x = SCROLL_SPEED_BASE px/s per degree.
     scroll_deadzone: float = Field(2.0, ge=0.0, le=15.0)  # Speed mode: degrees of tilt that do nothing.
+    scroll_acceleration: bool = False  # Speed mode: speed grows with the square of the tilt.
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
 
@@ -144,6 +147,7 @@ class ControllerSettings(BaseModel):
             scroll_mode=self.scroll_mode,
             scroll_rate=self.scroll_speed * SCROLL_SPEED_BASE,
             scroll_deadzone_deg=self.scroll_deadzone,
+            scroll_acceleration=self.scroll_acceleration,
         )
 
 
@@ -170,7 +174,20 @@ def to_sensor_axes(data: Any) -> Any:
     for role, speed in enumerate(speeds):
         if speed is not None:
             data["xyz"[mapping[role][0]] + "_speed"] = speed
-    data["settings_version"] = SETTINGS_VERSION
+    data["settings_version"] = 2
+    return data
+
+
+def upgrade(data: Any) -> Any:
+    """Settings as saved by any earlier version, in today's terms, moving and scrolling the same."""
+    if not isinstance(data, dict):
+        return data
+    data = to_sensor_axes(data)
+    if data.get("settings_version", 1) < 3:
+        data = dict(data)
+        if isinstance(data.get("scroll_speed"), (int, float)):  # Same px/s at the new 1x.
+            data["scroll_speed"] = min(5.0, round(data["scroll_speed"] * 30.0 / SCROLL_SPEED_BASE, 3))
+        data["settings_version"] = 3
     return data
 
 
@@ -180,7 +197,7 @@ def load(path: Path, defaults: ControllerSettings) -> tuple[ControllerSettings, 
         return defaults, None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return ControllerSettings.model_validate(to_sensor_axes(data)), None
+        return ControllerSettings.model_validate(upgrade(data)), None
     except (OSError, ValueError, ValidationError) as error:
         return defaults, f"Could not read {path}, using defaults: {error}"
 

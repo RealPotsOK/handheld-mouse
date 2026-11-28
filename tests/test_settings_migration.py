@@ -1,6 +1,6 @@
 import json
 
-from gesture_game.user_settings import SETTINGS_VERSION, ControllerSettings, load, save, to_sensor_axes
+from gesture_game.user_settings import SETTINGS_VERSION, ControllerSettings, load, save, to_sensor_axes, upgrade
 
 
 def test_old_axes_in_forward_left_up_terms_become_the_same_raw_sensor_axes(tmp_path):
@@ -29,3 +29,12 @@ def test_new_settings_are_left_alone():
 def test_the_briefly_per_axis_follow_gravity_switches_load_as_roles():
     settings = ControllerSettings(follow_gravity_x=True, follow_gravity_y=False, follow_gravity_z=True)
     assert settings.mouse_settings().follow_gravity_axes == (True, False, True)
+
+
+def test_scroll_speed_keeps_its_px_per_second_when_1x_was_rescaled(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"settings_version": 2, "scroll_mode": "speed", "scroll_speed": 0.1}))
+    settings, error = load(path, ControllerSettings())
+    assert error is None and settings.scroll_speed == 0.5 and settings.settings_version == 3
+    assert settings.mouse_settings().scroll_rate == 3.0  # 0.1 x 30 before, 0.5 x 6 now.
+    assert upgrade({"settings_version": 3, "scroll_speed": 0.1})["scroll_speed"] == 0.1
