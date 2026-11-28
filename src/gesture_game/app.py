@@ -134,18 +134,20 @@ def create_app(
         return (STATIC / "index.html").read_text(encoding="utf-8").replace("__PAGE_VERSION__", page_version)
 
     @app.post("/api/debug/scroll-test", dependencies=[Depends(require_local)])
-    async def scroll_test(variant: int = 0, count: int = 10, px: int = 1, gap_ms: int = 80):
-        """Diagnostic: post `count` vertical scroll events of `px` pixels, built as `variant`,
-        to whatever is under the pointer (see /wheel-test)."""
+    async def scroll_test(count: int = 8, px: int = 1, gap_ms: int = 80, axis: str = "y", tap: int = 0,
+                          wheels: int = 2, continuous: int = 1, phase: int = 0, fields: int = 0):
+        """Diagnostic: post `count` scroll events of `px` pixels, built as asked, to whatever is
+        under the pointer (see /wheel-test)."""
         sink = mouse.sink
         if not hasattr(sink, "scroll_variant"):
             raise HTTPException(409, "Scroll test needs macOS mouse output")
+        options = {"tap": tap, "wheels": wheels, "continuous": continuous, "fields": bool(fields)}
         for index in range(count):
-            phase = 1 if index == 0 else 2  # Began, then changed.
-            sink.scroll_variant(variant, -px, phase)
+            vertical, horizontal = (-px, 0) if axis == "y" else (0, -px)
+            sink.scroll_variant(vertical, horizontal, phase=(1 if index == 0 else 2) if phase else None, **options)
             await asyncio.sleep(gap_ms / 1000)
-        if variant in (1, 3):
-            sink.scroll_variant(variant, 0, 4)  # Ended.
+        if phase:
+            sink.scroll_variant(0, 0, phase=4, **options)
         return {"ok": True}
 
     @app.get("/wheel-test", response_class=HTMLResponse)

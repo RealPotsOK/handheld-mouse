@@ -192,18 +192,24 @@ class MacOSMouseSink:
         self._send(event)
 
 
-    def scroll_variant(self, variant: int, vertical: int, phase: int) -> None:
-        """Diagnostic: one vertical scroll event built a few different ways (see /api/debug/scroll-test)."""
-        event = self._scroll_event(None, _SCROLL_UNIT_PIXEL, 2, vertical, 0, 0)
-        if event:
-            self._set_field(event, _SCROLL_IS_CONTINUOUS, 1)
-            if variant in (1, 3):
+    def scroll_variant(self, vertical: int, horizontal: int, *, tap: int = 0, wheels: int = 2,
+                       continuous: int = 1, phase: int | None = None, fields: bool = False) -> None:
+        """Diagnostic: one scroll event built a few different ways (see /api/debug/scroll-test)."""
+        event = self._scroll_event(None, _SCROLL_UNIT_PIXEL, wheels, vertical, horizontal, 0)
+        if not event:
+            raise MouseOutputError("macOS could not create a scroll event")
+        try:
+            if continuous:
+                self._set_field(event, _SCROLL_IS_CONTINUOUS, 1)
+            if phase is not None:
                 self._set_field(event, 99, phase)  # kCGScrollWheelEventScrollPhase
-            if variant in (2, 3):
+            if fields:
                 self._set_field(event, 11, 0)  # kCGScrollWheelEventDeltaAxis1 (lines)
                 self._set_double(event, 93, vertical / 10)  # FixedPtDeltaAxis1 (lines)
                 self._set_double(event, 96, float(vertical))  # PointDeltaAxis1 (pixels)
-        self._send(event)
+            self._post(tap, event)
+        finally:
+            self._release(event)
 
 
 class DisabledMouseSink:
