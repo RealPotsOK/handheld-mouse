@@ -210,6 +210,7 @@ class MouseController:
         self._scroll_tilt = [0.0, 0.0]                # Speed mode: (right, down) degrees since pressed.
         self.scroll_log_path: Path | None = None       # Each scroll hold is written here when released.
         self._scroll_log: list[tuple] = []
+        self._scroll_holds = 0                         # Scroll holds logged since the app started.
         self._last_click: tuple[float, float, float, int] | None = None
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
@@ -593,15 +594,24 @@ class MouseController:
             self._scroll_log.append((now, dt, *self._scroll_tilt, *self._scroll_velocity, *steps))
 
     def _write_scroll_log(self) -> None:
-        """The last scroll hold, one row per frame, for checking how scrolling behaves."""
+        """Scroll holds, one row per frame, appended (newest last), for checking how scrolling behaves.
+        Starts over once the file passes about 2 MB."""
         rows, self._scroll_log = self._scroll_log, []
+        self._scroll_holds += 1
         start = rows[0][0]
-        lines = ["t_s,dt_ms,tilt_right_deg,tilt_down_deg,speed_up_px_s,speed_left_px_s,sent_up_px,sent_left_px"]
-        for now, dt, right, down, up_v, left_v, up_px, left_px in rows:
-            lines.append(f"{now - start:.4f},{(dt or 0) * 1000:.1f},{right:.2f},{down:.2f},"
-                         f"{up_v:.1f},{left_v:.1f},{up_px},{left_px}")
+        path = self.scroll_log_path
+        header = "hold,t_s,dt_ms,tilt_right_deg,tilt_down_deg,speed_up_px_s,speed_left_px_s,sent_up_px,sent_left_px\n"
+        lines = [
+            f"{self._scroll_holds},{now - start:.4f},{(dt or 0) * 1000:.1f},{right:.2f},{down:.2f},"
+            f"{up_v:.1f},{left_v:.1f},{up_px},{left_px}"
+            for now, dt, right, down, up_v, left_v, up_px, left_px in rows
+        ]
         try:
-            self.scroll_log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            fresh = self._scroll_holds == 1 or not path.is_file() or path.stat().st_size > 2_000_000
+            with path.open("w" if fresh else "a", encoding="utf-8") as file:
+                if fresh:
+                    file.write(header)
+                file.write("\n".join(lines) + "\n")
         except OSError:
             pass  # Only a diagnostic.
 

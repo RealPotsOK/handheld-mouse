@@ -921,4 +921,9 @@ def test_speed_mode_tilt_comes_back_to_zero_even_across_a_late_frame(tmp_path):
     assert scroll_total(rig) == stopped
     rig.run(4)  # Released: the hold is written out for checking.
     lines = (tmp_path / "scroll-log.csv").read_text().splitlines()
-    assert lines[0].startswith("t_s,") and len(lines) > 200
+    assert lines[0].startswith("hold,t_s,") and len(lines) > 200
+    rig.run(1, buttons=SCROLL)
+    rig.run(20, buttons=SCROLL, rate=(0, 50, 0))
+    rig.run(4)  # A second hold is added after the first.
+    lines = (tmp_path / "scroll-log.csv").read_text().splitlines()
+    assert lines[1].startswith("1,") and lines[-1].startswith("2,")
