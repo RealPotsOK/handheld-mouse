@@ -98,6 +98,12 @@ class MouseSettings:
     scroll_rate: float = 30.0     # Speed mode: scroll px/s per degree of tilt past the dead zone ...
     scroll_deadzone_deg: float = 2.0  # ... which is this many degrees (no scrolling within it) ...
     scroll_max: float = 6000.0    # ... up to this many px/s.
+    edge_turn: bool = False       # Past an edge angle from where movement was turned on (or the
+    edge_angle_x: float = 35.0    # pause button let go), the pointer keeps moving, like a joystick:
+    edge_angle_y: float = 0.0     # left / right and up / down edges in degrees (0: that one is off) ...
+    edge_rate: float = 40.0       # ... at this many points/s per degree past the edge ...
+    edge_acceleration: float = 0.0  # ... bent like scroll_acceleration (0-1) around edge_accel_ref_deg.
+    edge_accel_ref_deg: float = 5.0
     scroll_acceleration: float = 0.0   # Speed mode, 0-1: speed grows with the tilt to the power
     scroll_accel_ref_deg: float = 5.0  # 1 + 2 x this (0.5: squared), matching the plain speed this
                                        # far past the dead zone: slower below it, faster above.
@@ -213,6 +219,8 @@ class MouseController:
         self._scroll_log: list[tuple] = []
         self._scroll_holds = 0                         # Scroll holds logged since the app started.
         self._scroll_up0: list[float] | None = None    # Speed mode: which way was up when pressed.
+        self._edge_ref: tuple | None = None            # Edge turning: (angles, up) at the centre.
+        self._edge_angles: tuple[float, float] | None = None  # Edge turning: (right, down) degrees from it.
         self._last_click: tuple[float, float, float, int] | None = None
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
@@ -441,6 +449,8 @@ class MouseController:
             return
 
         paused = self._paused(physical)
+        if not self._moving or paused:
+            self._edge_ref = self._edge_angles = None  # The centre is set again when it resumes.
         if not self._moving or paused or rates is None or not frame.imu_ready or dt is None:
             if not self._moving or paused:
                 self._remainder = [0.0, 0.0]
@@ -452,6 +462,9 @@ class MouseController:
             horizontal += self._world_rate(self._axis_yaw, rates)
         vertical = self._world_rate(self._axis_y, rates)
         dx, dy = self._wrist_motion(horizontal, vertical, dt)
+        edge_x, edge_y = self._edge_turn(frame.angle_mdeg)
+        dx += edge_x * dt
+        dy += edge_y * dt
         if not (dx or dy):
             return
         self._remainder[0] += dx
@@ -597,7 +610,34 @@ class MouseController:
         if self.scroll_log_path is not None and len(self._scroll_log) < 20000:
             self._scroll_log.append((now, dt, *self._scroll_tilt, *self._scroll_velocity, *steps))
 
-    def _drift_free(self, turned: list[float]) -> list[float]:
+    def _edge_turn(self, angles) -> tuple[float, float]:
+        """Edge turning: points/s to keep moving while the controller is turned past an edge from
+        the centre (where it was when movement went on or the pause button was let go)."""
+        settings = self.settings
+        if not settings.edge_turn:
+            self._edge_ref = self._edge_angles = None
+            return 0.0, 0.0
+        if self._edge_ref is None:
+            self._edge_ref = (tuple(angles), None if self._gravity is None else list(self._gravity))
+        ref_angles, ref_up = self._edge_ref
+        turned = [_wrapped_mdeg(a, b) / 1000 for a, b in zip(angles, ref_angles, strict=True)]
+        turned = self._drift_free(turned, ref_up)
+        right = self._world_rate(self._axis_x, turned)
+        down = self._world_rate(self._axis_y, turned)
+        self._edge_angles = (right, down)
+        return (self._edge_speed(right, settings.edge_angle_x), self._edge_speed(down, settings.edge_angle_y))
+
+    def _edge_speed(self, degrees: float, edge: float) -> float:
+        settings = self.settings
+        past = abs(degrees) - edge
+        if edge <= 0 or past <= 0:
+            return 0.0
+        if settings.edge_acceleration > 0:
+            ref = settings.edge_accel_ref_deg
+            past = ref * (past / ref) ** (1 + 2 * settings.edge_acceleration)
+        return math.copysign(past * settings.edge_rate, degrees)
+
+    def _drift_free(self, turned: list[float], up0: list[float] | None = None) -> list[float]:
         """The turn since the scroll press (degrees, sensor axes) without gyro drift where possible.
 
         Added up over seconds, the gyro's small leftover bias (about 0.3°/s measured on this grip)
@@ -605,7 +645,8 @@ class MouseController:
         straight up) moves which way is up, and the gravity estimate is pinned by the accelerometer,
         so that part of the turn is taken from how far up has moved since the press. Only the turn
         about straight up, which gravity can't see, still comes from the gyro."""
-        up0, up = self._scroll_up0, self._gravity
+        up0 = self._scroll_up0 if up0 is None else up0
+        up = self._gravity
         if up0 is None or up is None:
             return turned
         # Up seen from the controller turns by -turn x up, so now x then = the tilt's rotation vector.
@@ -833,6 +874,7 @@ class MouseController:
                 "scrolling": armed and self._gestures.ring_free() and not self._ring_menu,
                 "paused": armed and self._paused(self._previous_physical),
                 "roll_deg": None if (roll := self.roll_deg()) is None else round(roll),
+                "edge_deg": None if self._edge_angles is None else [round(a, 1) for a in self._edge_angles],
                 "menu": self._menu is not None,
                 "auto_arm": self.auto_arm,
                 "buttons_down": [name for name, bit in BUTTON_BITS.items() if self._previous_physical & bit],

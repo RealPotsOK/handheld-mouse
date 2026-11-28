@@ -79,6 +79,14 @@ The **Settings** section of the page has:
   raw sensor axis, whatever the pose (good lying down). Within about 12° of the nose pointing
   straight up or down every axis is raw. Scrolling follows it too. The page shows the current roll
   (0° = held normally).
+- **Edge turning** (off by default; for games): like a joystick at the edges. Near the centre the
+  controller aims as usual; turned past the **Left / right edge** (default 35°) or **Up / down edge**
+  (default off) from the centre, the pointer keeps moving that way at **Edge speed** (1× = 40
+  points/s per degree past the edge, bent by **Edge acceleration**) until you come back inside. The
+  centre is where you hold it when movement goes on or the pause button is let go. The angle comes
+  from the accelerometer where it can (tilts, not turns about straight up), so it doesn't drift; the
+  page shows how far from the centre you are. Games get the motion as relative mouse deltas, so it
+  keeps turning past the screen edge.
 - **Pointer speed** and **X / Y / Z axis speed** (each sensor axis on top of the pointer speed, so
   one rotation can be faster than another), 0.1× to 5×. There is no dead zone: the slowest
   rotation moves the pointer.

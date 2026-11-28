@@ -183,6 +183,23 @@
         <label><input type="checkbox" id="follow_gravity_twist"> Twist <span class="muted" id="role_twist"></span></label></div>
       <span class="hint muted small">Roll, pitch and twist are the sensor axes from Sensor orientation (shown in brackets). A checked one measures turning about a level, world-fixed direction instead of the sensor's own axis: roll about forward made level, pitch about left made level, twist about straight up. With pitch and twist checked, up / down stays up / down however you roll it (rolled 90°, twist moves it up / down instead of pitch). With roll and twist checked, nose up 90°, twist and roll swap the same way. Unchecked: the raw sensor axis, whatever the pose. Applies to scrolling too.</span></div>
     </details>
+    <details class="group" data-key="edge-turning"><summary>Edge turning<span class="dirty-dot" hidden></span></summary>
+    <p class="muted small" style="margin:0 0 6px">Like a joystick at the edges, for games: near the centre the controller aims as usual, and turned past an edge the pointer keeps moving that way, faster the further past, until you come back inside. The centre is where you hold it when you turn movement on or let go of the pause button. Never needs re-centring.</p>
+    <label class="check"><input type="checkbox" id="edge_turn"><span>Edge turning</span></label>
+    <div class="field" id="row_edge_live"><label>Now</label><span class="small" id="edge_live">–</span></div>
+    <div class="field" id="row_edge_angle"><label for="edge_angle">Left / right edge</label>
+      <div class="slider"><input type="range" id="edge_angle" min="5" max="90" step="1"><output id="edge_angle_out"></output></div>
+      <span class="hint muted small">How far from the centre (along the left / right axis) before it keeps moving.</span></div>
+    <div class="field" id="row_edge_angle_y"><label for="edge_angle_y">Up / down edge</label>
+      <div class="slider"><input type="range" id="edge_angle_y" min="0" max="90" step="1"><output id="edge_angle_y_out"></output></div>
+      <span class="hint muted small">The same for up / down. Off: up / down never keeps moving.</span></div>
+    <div class="field" id="row_edge_speed"><label for="edge_speed">Edge speed</label>
+      <div class="slider"><input type="range" id="edge_speed" min="0.1" max="5" step="0.05"><output id="edge_speed_out"></output></div>
+      <span class="hint muted small">How fast it keeps moving for each degree past the edge (1× = 40 points a second).</span></div>
+    <div class="field" id="row_edge_acceleration"><label for="edge_acceleration">Edge acceleration</label>
+      <div class="slider"><input type="range" id="edge_acceleration" min="0" max="1" step="0.05"><output id="edge_acceleration_out"></output></div>
+      <span class="hint muted small">0% = speed in step with how far past; more is slower just past the edge and faster far past it (the same 5° past).</span></div>
+    </details>
     <details class="group" data-key="speed"><summary>Speed<span class="dirty-dot" hidden></span></summary>
     <div class="field"><label for="pointer_speed">Pointer speed</label>
       <div class="slider"><input type="range" id="pointer_speed" min="0.1" max="5" step="0.1"><output id="pointer_speed_out"></output></div></div>
@@ -247,7 +264,7 @@
   let lastState = null;   // The latest /api/state reply.
   let detecting = null;   // { bit, baseline: Set of pins already down, until }
   let wizard = null;      // { step: 1 | 2, samples, startAngles }
-  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_speed", "scroll_deadzone", "scroll_acceleration", "scroll_smoothing"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_speed", "scroll_deadzone", "scroll_acceleration", "scroll_smoothing", "edge_angle", "edge_angle_y", "edge_speed", "edge_acceleration"];
   const SCROLL_MODES = {
     move: "Follow the motion",
     speed: "Speed (tilt sets a speed)",
@@ -262,6 +279,10 @@
     scroll_speed: (v) => Math.round(v * 100) / 100 + "×",
     scroll_deadzone: (v) => v + "°",
     scroll_acceleration: (v) => Math.round(v * 100) + "%",
+    edge_angle: (v) => v + "°",
+    edge_angle_y: (v) => (v === 0 ? "Off" : v + "°"),
+    edge_speed: (v) => Math.round(v * 100) / 100 + "×",
+    edge_acceleration: (v) => Math.round(v * 100) + "%",
     scroll_smoothing: (v) => (v === 0 ? "Off" : Math.round(v * 1000) + " ms"),
   };
   let actionError = null;
@@ -328,6 +349,9 @@
     $("roll").textContent = live && m.roll_deg !== null && m.roll_deg !== undefined
       ? `${m.roll_deg > 0 ? "+" : ""}${m.roll_deg}° (0° = held normally)` : "–";
     renderAxes(m.rates);
+    const edge = m.edge_deg;
+    $("edge_live").textContent = !edge ? "– (turn pointer movement on to see it)"
+      : `${Math.abs(edge[0]).toFixed(0)}° ${edge[0] >= 0 ? "right" : "left"}, ${Math.abs(edge[1]).toFixed(0)}° ${edge[1] >= 0 ? "down" : "up"} from the centre`;
     for (const bit of BUTTON_ORDER) {
       const button = $("detect_" + bit);
       if (button) button.disabled = !live;
@@ -531,7 +555,7 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #scroll_mode, #orient_forward, #orient_up, input[type=range], #auto_arm, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #button-fields select, #pin-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #scroll_mode, #orient_forward, #orient_up, input[type=range], #auto_arm, #edge_turn, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #button-fields select, #pin-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
@@ -541,6 +565,7 @@
     for (const bit of BUTTON_ORDER) $("button_" + bit).value = s.buttons[bit];
     for (const bit of BUTTON_ORDER) $("pin_" + bit).value = s.pins[bit];
     $("auto_arm").checked = s.auto_arm;
+    $("edge_turn").checked = s.edge_turn;
     for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = s["follow_gravity_" + axis];
     syncFollowAll();
     showRoles();
@@ -577,6 +602,7 @@
       buttons: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("button_" + bit).value])),
       pins: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("pin_" + bit).value])),
       auto_arm: $("auto_arm").checked,
+      edge_turn: $("edge_turn").checked,
       ...Object.fromEntries(FOLLOW_AXES.map((axis) => ["follow_gravity_" + axis, $("follow_gravity_" + axis).checked])),
     };
   }
@@ -591,6 +617,9 @@
     $("row_scroll_distance").hidden = speed;
     $("row_scroll_speed").hidden = $("row_scroll_deadzone").hidden = $("row_scroll_acceleration").hidden = !speed;
     $("row_scroll_smoothing").hidden = speed;  // Speed mode follows the tilt directly.
+    for (const id of ["row_edge_live", "row_edge_angle", "row_edge_angle_y", "row_edge_speed", "row_edge_acceleration"]) {
+      $(id).hidden = !$("edge_turn").checked;
+    }
     $("scroll_mode_hint").textContent = SCROLL_MODE_HINTS[$("scroll_mode").value] || "";
   }
 

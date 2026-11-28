@@ -25,6 +25,8 @@ assert set(Role.__args__) == set(ROLES)  # type: ignore[attr-defined]
 # Scroll distance 1x: scroll pixels per point the pointer would move for the same rotation. Scrolling
 # the pointer's full distance was far too fast; 1x is what felt right in testing.
 SCROLL_BASE = 0.02
+# Edge speed 1x: pointer points/s per degree past the edge.
+EDGE_SPEED_BASE = 40.0
 # Scroll speed 1x (speed mode): scroll px/s per degree of tilt past the dead zone.
 SCROLL_SPEED_BASE = 30.0
 
@@ -80,6 +82,12 @@ class ControllerSettings(BaseModel):
     follow_gravity_roll: bool = False
     follow_gravity_pitch: bool = True
     follow_gravity_twist: bool = True
+    # Edge turning: past an edge angle from the centre, the pointer keeps moving like a joystick.
+    edge_turn: bool = False
+    edge_angle: float = Field(35.0, ge=5.0, le=90.0)    # Left / right edge, degrees from the centre.
+    edge_angle_y: float = Field(0.0, ge=0.0, le=90.0)   # Up / down edge (0: off).
+    edge_speed: float = Field(1.0, ge=0.1, le=5.0)      # 1x = EDGE_SPEED_BASE points/s per degree past.
+    edge_acceleration: float = Field(0.0, ge=0.0, le=1.0)
     scroll_axis_y: Axis | Literal["off"] = "+y"       # Ring held: rotation that scrolls down ...
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
     scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # 1x = SCROLL_BASE scroll px per pointer point.
@@ -144,6 +152,11 @@ class ControllerSettings(BaseModel):
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,
+            edge_turn=self.edge_turn,
+            edge_angle_x=self.edge_angle,
+            edge_angle_y=self.edge_angle_y,
+            edge_rate=self.edge_speed * EDGE_SPEED_BASE,
+            edge_acceleration=self.edge_acceleration,
             scroll_axis_x=self.scroll_axis_x,
             scroll_axis_y=self.scroll_axis_y,
             scroll_scale=self.scroll_distance * SCROLL_BASE,

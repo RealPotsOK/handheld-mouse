@@ -24,6 +24,7 @@ class FakeSink:
     def __init__(self):
         self.available = True
         self.x, self.y = 500.0, 400.0
+        self.travel = [0.0, 0.0]  # Sum of the relative deltas (what a game sees), past screen edges too.
         self.events = []
 
     def position(self):
@@ -37,6 +38,8 @@ class FakeSink:
 
     def move(self, x, y, dx, dy, drag):
         self.x, self.y = x, y
+        self.travel[0] += dx
+        self.travel[1] += dy
         self.events.append(("move", round(x), round(y), drag))
 
     def button(self, button, down, x, y, clicks):
@@ -965,3 +968,61 @@ def test_speed_mode_acceleration_amount_bends_the_curve_more():
     assert speed(10, 1.0) == pytest.approx(linear * 4, abs=4)  # Cubed: (10 / 5)^3 x 5 = 4x linear.
     assert speed(10, 0.25) < speed(10, 0.5) < speed(10, 1.0)
     assert speed(2.5, 1.0) < speed(2.5, 0.5) < speed(2.5, 0.0)
+
+
+EDGE = MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False, edge_turn=True,
+                     edge_angle_x=20.0, edge_rate=40.0)
+
+
+def test_edge_turning_keeps_moving_past_the_edge_like_a_joystick():
+    rig = Rig(EDGE).armed()
+    toggle_on(rig)  # The centre is here.
+    rig.run(40, rate=(100, 0, 0))  # Roll right 20°: aims as usual, right up to the edge.
+    aimed = rig.sink.travel[0]
+    rig.run(200)  # Held at the edge: nothing more.
+    assert rig.sink.travel[0] == aimed
+    rig.run(20, rate=(100, 0, 0))  # 10° past the edge ...
+    past = rig.sink.travel[0]
+    rig.run(200)  # ... held for 1 s keeps moving right at 10 x 40 = 400 points/s.
+    assert rig.sink.travel[0] - past == pytest.approx(400, abs=3)
+    assert rig.mouse.snapshot()["edge_deg"][0] == pytest.approx(30, abs=0.5)
+    rig.run(40, rate=(-150, 0, 0))  # Back inside: stops.
+    inside = rig.sink.travel[0]
+    rig.run(200)
+    assert rig.sink.travel[0] == inside
+
+
+def test_edge_turning_works_both_ways_and_recentres_on_pause():
+    rig = Rig(replace(EDGE, follow_gravity=False)).armed()
+    rig.mouse.configure(rig.mouse.settings, {"SCROLL": "pause_move"}, auto_arm=False)
+    toggle_on(rig)
+    rig.run(60, rate=(-100, 0, 0))  # 30° left: 10° past.
+    start = rig.sink.travel[0]
+    rig.run(100)
+    assert rig.sink.travel[0] - start == pytest.approx(-200, abs=3)  # 0.5 s left.
+    rig.run(4, buttons=SCROLL)  # Pause: frozen, and the centre is set again when let go ...
+    held = rig.sink.travel[0]
+    rig.run(4)
+    rig.run(200)
+    assert rig.sink.travel[0] == held  # ... so where it is now (30° left) is the new centre: no turning.
+
+
+def test_edge_turning_is_off_by_default_and_ignores_up_down_unless_set():
+    rig = Rig(MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False)).armed()
+    toggle_on(rig)
+    rig.run(120, rate=(100, 0, 0))  # 60° right.
+    moved = rig.sink.travel[0]
+    rig.run(200)
+    assert rig.sink.travel[0] == moved
+    rig = Rig(EDGE).armed()
+    toggle_on(rig)
+    rig.run(120, rate=(0, 100, 0))  # 60° down: no up / down edge set.
+    moved = rig.sink.travel[1]
+    rig.run(200)
+    assert rig.sink.travel[1] == moved
+    rig = Rig(replace(EDGE, edge_angle_y=20.0)).armed()
+    toggle_on(rig)
+    rig.run(120, rate=(0, 100, 0))
+    moved = rig.sink.travel[1]
+    rig.run(200)
+    assert rig.sink.travel[1] - moved == pytest.approx(1600, abs=5)  # 40° past x 40 for 1 s.
