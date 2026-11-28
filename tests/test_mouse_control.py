@@ -846,3 +846,39 @@ def test_each_axis_follows_gravity_on_its_own():
     off = rolled(90, MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False))
     off.run(40, rate=(0, 0, 40))  # The master switch off: no axis follows gravity.
     assert off.sink.y == 400
+
+
+SPEED = MouseSettings(scroll_mode="speed", scroll_rate=30.0, scroll_deadzone_deg=2.0, scroll_smoothing_s=0,
+                      follow_gravity=False)
+
+
+def test_speed_mode_keeps_scrolling_at_a_speed_set_by_the_tilt():
+    rig = Rig(SPEED).armed()
+    rig.run(40, buttons=SCROLL, rate=(0, -50, 0))  # Tilt up 10° over 0.2 s, then hold it there.
+    start = scroll_total(rig)
+    rig.run(200, buttons=SCROLL)  # 1 s held still: 8° past the dead zone x 30 = 240 px/s, up.
+    assert scroll_total(rig) - start == pytest.approx(240, abs=3)
+    assert not kinds(rig, "move")  # The pointer stays still.
+    rig.run(40, buttons=SCROLL, rate=(0, 50, 0))  # Back to where it was pressed: stops.
+    stopped = scroll_total(rig)
+    rig.run(100, buttons=SCROLL)
+    assert scroll_total(rig) == stopped
+    rig.run(40, buttons=SCROLL, rate=(0, 100, 0))  # Down 20°: scrolls down, faster.
+    rig.run(200, buttons=SCROLL)
+    assert scroll_total(rig) - stopped < -500
+    rig.run(4)  # Let go: stops.
+    released = scroll_total(rig)
+    rig.run(100)
+    assert scroll_total(rig) == released
+
+
+def test_speed_mode_ignores_a_tilt_inside_the_dead_zone():
+    rig = Rig(SPEED).armed()
+    rig.run(10, buttons=SCROLL, rate=(0, -30, 0))  # 1.5°: inside the 2° dead zone.
+    rig.run(200, buttons=SCROLL)
+    assert scroll_total(rig) == 0
+    rig.run(40, buttons=SCROLL, rate=(0, 0, 0))
+    rig.run(4)
+    rig.run(4, buttons=SCROLL)  # A new press starts from zero again.
+    rig.run(200, buttons=SCROLL)
+    assert scroll_total(rig) == 0

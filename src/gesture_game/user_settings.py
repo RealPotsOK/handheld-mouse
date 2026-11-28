@@ -25,6 +25,8 @@ assert set(Role.__args__) == set(ROLES)  # type: ignore[attr-defined]
 # Scroll distance 1x: scroll pixels per point the pointer would move for the same rotation. Scrolling
 # the pointer's full distance was far too fast; 1x is what felt right in testing.
 SCROLL_BASE = 0.02
+# Scroll speed 1x (speed mode): scroll px/s per degree of tilt past the dead zone.
+SCROLL_SPEED_BASE = 30.0
 
 # Shown on the page.
 BUTTON_LABELS = {"GAZE": "Top", "MOVE": "Thumb", "LEFT": "Index finger", "RIGHT": "Middle finger",
@@ -33,7 +35,7 @@ ROLE_LABELS = {
     "toggle_move": "Toggle pointer movement",
     "left_click": "Left click (hold to drag, double-click)",
     "right_click": "Right click (hold to drag)",
-    "scroll": "Scroll: hold and rotate (follows the controller) · tap for middle click",
+    "scroll": "Scroll: hold and rotate · tap for middle click",
     "escape_back": "Escape on tap · Back when held",
     "pause_move": "Pause pointer while held",
     "middle_click": "Middle click",
@@ -80,6 +82,9 @@ class ControllerSettings(BaseModel):
     scroll_axis_x: Axis | Literal["off"] = "+x"       # ... and right.
     scroll_distance: float = Field(1.0, ge=0.1, le=5.0)  # 1x = SCROLL_BASE scroll px per pointer point.
     scroll_smoothing: float = Field(0.08, ge=0.0, le=0.3)  # Seconds the scroll motion is averaged over.
+    scroll_mode: Literal["move", "speed"] = "move"  # Follow the motion, or tilt sets a speed.
+    scroll_speed: float = Field(1.0, ge=0.1, le=5.0)  # Speed mode: 1x = SCROLL_SPEED_BASE px/s per degree.
+    scroll_deadzone: float = Field(2.0, ge=0.0, le=15.0)  # Speed mode: degrees of tilt that do nothing.
     buttons: dict[ButtonName, Role] = Field(default_factory=lambda: dict(DEFAULT_BUTTONS))
     auto_arm: bool = False
 
@@ -136,6 +141,9 @@ class ControllerSettings(BaseModel):
             scroll_axis_y=self.scroll_axis_y,
             scroll_scale=self.scroll_distance * SCROLL_BASE,
             scroll_smoothing_s=self.scroll_smoothing,
+            scroll_mode=self.scroll_mode,
+            scroll_rate=self.scroll_speed * SCROLL_SPEED_BASE,
+            scroll_deadzone_deg=self.scroll_deadzone,
         )
 
 

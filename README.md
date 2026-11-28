@@ -87,7 +87,13 @@ The **Settings** section of the page has:
   pointer speed).
 - **Up / down scroll** and **left / right scroll**: which rotation scrolls (default pitch and
   roll), separate from the pointer axes, or Off.
-- **Scroll distance**: how far the page scrolls for a rotation (1× scrolls 2% of the distance the
+- **Scroll mode**: **Follow the motion** (default) scrolls exactly the way the pointer would move.
+  **Speed** works like a joystick: press the scroll button, tilt up a little and it keeps scrolling
+  up at a steady speed until you tilt back to where you pressed or let go; tilt further to scroll
+  faster. **Scroll speed** (1× = 30 px/s per degree) and **Dead zone** (default 2°, how far you can
+  tilt from where you pressed before it scrolls) set it up. The scroll axes and follow gravity apply
+  in both modes.
+- **Scroll distance** (Follow the motion): how far the page scrolls for a rotation (1× scrolls 2% of the distance the
   pointer would move for the same rotation). Pointer speed, the axis speeds and acceleration apply
   to scrolling too.
 - **Scroll smoothing**: averages the scroll motion over this long (default 80 ms, 0–300 ms) so it

@@ -92,6 +92,11 @@ class MouseSettings:
     scroll_axis_x: str = "+x"     # ... and right (roll right). "off" disables that direction.
     scroll_scale: float = 1.0     # Ring held: scroll pixels per pointer point the rotation would move.
     scroll_smoothing_s: float = 0.08  # Scroll motion is averaged over about this long (0: off).
+    scroll_mode: str = "move"     # "move": scroll as the pointer would move. "speed": the tilt since
+                                  # the button went down sets a scroll speed, kept while it is held.
+    scroll_rate: float = 30.0     # Speed mode: scroll px/s per degree of tilt past the dead zone ...
+    scroll_deadzone_deg: float = 2.0  # ... which is this many degrees (no scrolling within it) ...
+    scroll_max: float = 6000.0    # ... up to this many px/s.
     tap_still_deg: float = 2.0    # A ring press that tilts more than this is not a middle-click.
     pins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PINS))  # Button -> pin.
     orient_forward: str = "+x"    # Sensor axis pointing forward (the roll axis) ...
@@ -199,6 +204,7 @@ class MouseController:
         self._remainder = [0.0, 0.0]
         self._scroll_remainder = [0.0, 0.0]           # Fractional scroll pixels (vertical, horizontal).
         self._scroll_velocity = [0.0, 0.0]            # Smoothed scroll speed, px/s.
+        self._scroll_tilt = [0.0, 0.0]                # Speed mode: (right, down) degrees since pressed.
         self._last_click: tuple[float, float, float, int] | None = None
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
@@ -388,6 +394,7 @@ class MouseController:
             self._ring_angles = frame.angle_mdeg
             self._scroll_remainder = [0.0, 0.0]
             self._scroll_velocity = [0.0, 0.0]
+            self._scroll_tilt = [0.0, 0.0]
             self._ring_menu = self._menu_ready(x, y, now)
         for command in self._gestures.update(buttons, now):
             self._command(command, x, y)
@@ -540,13 +547,23 @@ class MouseController:
             return
         if rates is None or dt is None:
             return
-        # Exactly the pointer's motion, on the scroll axes, sent as scrolling instead.
-        rates = self._scaled_rates(rates)
-        right = self._world_rate(self._scroll_x, rates) if self._scroll_x else 0.0
-        down = self._world_rate(self._scroll_y, rates) if self._scroll_y else 0.0
-        dx, dy = self._wrist_motion(right, down, dt)
         # A positive wheel value scrolls up / left: turning up scrolls up, turning right scrolls right.
-        wanted = (-dy * settings.scroll_scale / dt, -dx * settings.scroll_scale / dt)  # px/s
+        if settings.scroll_mode == "speed":
+            # Like a joystick: how far it has turned since the button went down (following gravity
+            # like the pointer) sets a steady speed, which keeps going until it is turned back or let go.
+            right = self._world_rate(self._scroll_x, rates) if self._scroll_x else 0.0
+            down = self._world_rate(self._scroll_y, rates) if self._scroll_y else 0.0
+            self._scroll_tilt[0] += right * dt
+            self._scroll_tilt[1] += down * dt
+            speed_x, speed_y = (self._tilt_speed(tilt) for tilt in self._scroll_tilt)
+            wanted = (-speed_y, -speed_x)  # px/s
+        else:
+            # Exactly the pointer's motion, on the scroll axes, sent as scrolling instead.
+            rates = self._scaled_rates(rates)
+            right = self._world_rate(self._scroll_x, rates) if self._scroll_x else 0.0
+            down = self._world_rate(self._scroll_y, rates) if self._scroll_y else 0.0
+            dx, dy = self._wrist_motion(right, down, dt)
+            wanted = (-dy * settings.scroll_scale / dt, -dx * settings.scroll_scale / dt)  # px/s
         # Smooth it: jitter and uneven frames otherwise come out as uneven little jumps. The
         # average keeps the total distance; it only spreads it out over scroll_smoothing_s.
         tau = settings.scroll_smoothing_s
@@ -558,6 +575,14 @@ class MouseController:
         if any(steps):
             self._scroll_remainder = [r - step for r, step in zip(self._scroll_remainder, steps, strict=True)]
             self.sink.scroll(steps[0], steps[1])
+
+    def _tilt_speed(self, degrees: float) -> float:
+        """Speed mode: scroll px/s for a tilt, signed; nothing within the dead zone."""
+        settings = self.settings
+        past = abs(degrees) - settings.scroll_deadzone_deg
+        if past <= 0:
+            return 0.0
+        return math.copysign(min(settings.scroll_max, past * settings.scroll_rate), degrees)
 
     def _update_gravity(self, accel_mg, rates, dt: float | None) -> None:
         """Track which way is up in sensor axes: the gyro turns the estimate every frame and the
