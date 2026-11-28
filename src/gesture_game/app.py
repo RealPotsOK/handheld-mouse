@@ -8,6 +8,7 @@ Those settings are saved to data/controller-settings.json and loaded at the next
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
@@ -131,6 +132,21 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     async def page():
         return (STATIC / "index.html").read_text(encoding="utf-8").replace("__PAGE_VERSION__", page_version)
+
+    @app.post("/api/debug/scroll-test", dependencies=[Depends(require_local)])
+    async def scroll_test(variant: int = 0, count: int = 10, px: int = 1, gap_ms: int = 80):
+        """Diagnostic: post `count` vertical scroll events of `px` pixels, built as `variant`,
+        to whatever is under the pointer (see /wheel-test)."""
+        sink = mouse.sink
+        if not hasattr(sink, "scroll_variant"):
+            raise HTTPException(409, "Scroll test needs macOS mouse output")
+        for index in range(count):
+            phase = 1 if index == 0 else 2  # Began, then changed.
+            sink.scroll_variant(variant, -px, phase)
+            await asyncio.sleep(gap_ms / 1000)
+        if variant in (1, 3):
+            sink.scroll_variant(variant, 0, 4)  # Ended.
+        return {"ok": True}
 
     @app.get("/wheel-test", response_class=HTMLResponse)
     async def wheel_test():
