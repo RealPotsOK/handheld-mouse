@@ -855,6 +855,7 @@ SPEED = MouseSettings(scroll_mode="speed", scroll_rate=30.0, scroll_deadzone_deg
 
 def test_speed_mode_keeps_scrolling_at_a_speed_set_by_the_tilt():
     rig = Rig(SPEED).armed()
+    rig.run(1, buttons=SCROLL)  # Pressed (where it was pressed is zero tilt).
     rig.run(40, buttons=SCROLL, rate=(0, -50, 0))  # Tilt up 10° over 0.2 s, then hold it there.
     start = scroll_total(rig)
     rig.run(200, buttons=SCROLL)  # 1 s held still: 8° past the dead zone x 30 = 240 px/s, up.
@@ -888,6 +889,7 @@ def test_speed_mode_ignores_a_tilt_inside_the_dead_zone():
 def test_speed_mode_acceleration_is_slower_for_small_tilts_and_faster_for_big_ones():
     def speed(tilt, accel):
         rig = Rig(replace(SPEED, scroll_deadzone_deg=0.0, scroll_acceleration=accel)).armed()
+        rig.run(1, buttons=SCROLL)
         rig.run(20, buttons=SCROLL, rate=(0, -tilt / 0.1, 0))  # Tilt up over 0.1 s, then hold.
         start = scroll_total(rig)
         rig.run(200, buttons=SCROLL)  # 1 s.
@@ -899,7 +901,24 @@ def test_speed_mode_acceleration_is_slower_for_small_tilts_and_faster_for_big_on
 
 def test_speed_mode_has_no_smoothing_lag():
     rig = Rig(replace(SPEED, scroll_smoothing_s=0.3, scroll_deadzone_deg=0.0)).armed()
+    rig.run(1, buttons=SCROLL)
     rig.run(20, buttons=SCROLL, rate=(0, -100, 0))  # 10° up.
     start = scroll_total(rig)
     rig.run(40, buttons=SCROLL)  # The very next 0.2 s already runs at full speed: 10 x 30 x 0.2.
     assert scroll_total(rig) - start == pytest.approx(60, abs=2)
+
+
+def test_speed_mode_tilt_comes_back_to_zero_even_across_a_late_frame(tmp_path):
+    rig = Rig(replace(SPEED, scroll_deadzone_deg=0.0)).armed()
+    rig.mouse.scroll_log_path = tmp_path / "scroll-log.csv"
+    rig.run(1, buttons=SCROLL)
+    rig.run(20, buttons=SCROLL, rate=(0, -50, 0))  # 5° up.
+    rig.sequence += 15  # The way back arrives in one frame 80 ms late (too late to add up as rate x time).
+    rig.angle[1] += 5000
+    rig.frame(buttons=SCROLL)
+    stopped = scroll_total(rig)
+    rig.run(200, buttons=SCROLL)  # Back where it was pressed: no scrolling either way.
+    assert scroll_total(rig) == stopped
+    rig.run(4)  # Released: the hold is written out for checking.
+    lines = (tmp_path / "scroll-log.csv").read_text().splitlines()
+    assert lines[0].startswith("t_s,") and len(lines) > 200

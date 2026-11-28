@@ -109,6 +109,7 @@ def create_app(
         buttons=saved.buttons,
         auto_arm=saved.auto_arm,
     )
+    mouse.scroll_log_path = config.data_dir / "scroll-log.csv"  # The last scroll hold, for checking.
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

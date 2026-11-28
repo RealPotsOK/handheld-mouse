@@ -24,6 +24,7 @@ from __future__ import annotations
 import math
 import threading
 import time
+from pathlib import Path
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
@@ -207,6 +208,8 @@ class MouseController:
         self._scroll_remainder = [0.0, 0.0]           # Fractional scroll pixels (vertical, horizontal).
         self._scroll_velocity = [0.0, 0.0]            # Smoothed scroll speed, px/s.
         self._scroll_tilt = [0.0, 0.0]                # Speed mode: (right, down) degrees since pressed.
+        self.scroll_log_path: Path | None = None       # Each scroll hold is written here when released.
+        self._scroll_log: list[tuple] = []
         self._last_click: tuple[float, float, float, int] | None = None
         self._watchdog: threading.Thread | None = None
         self._stop = threading.Event()
@@ -397,7 +400,10 @@ class MouseController:
             self._scroll_remainder = [0.0, 0.0]
             self._scroll_velocity = [0.0, 0.0]
             self._scroll_tilt = [0.0, 0.0]
+            self._scroll_log = []
             self._ring_menu = self._menu_ready(x, y, now)
+        if changed & SCROLL and not buttons & SCROLL and self._scroll_log:
+            self._write_scroll_log()
         for command in self._gestures.update(buttons, now):
             self._command(command, x, y)
         if self._menu is not None and now - self._menu["last"] > settings.menu_timeout_s:
@@ -553,10 +559,14 @@ class MouseController:
         if settings.scroll_mode == "speed":
             # Like a joystick: how far it has turned since the button went down (following gravity
             # like the pointer) sets a steady speed, which keeps going until it is turned back or let go.
-            right = self._world_rate(self._scroll_x, rates) if self._scroll_x else 0.0
-            down = self._world_rate(self._scroll_y, rates) if self._scroll_y else 0.0
-            self._scroll_tilt[0] += right * dt
-            self._scroll_tilt[1] += down * dt
+            # The turn comes straight from the controller's own angle counters, not from adding up
+            # rate x time here, so a late or dropped frame can't leave it off: back where it was
+            # pressed is exactly zero.
+            turned = [_wrapped_mdeg(a, b) / 1000 for a, b in zip(angles, self._ring_angles, strict=True)]
+            self._scroll_tilt = [
+                self._world_rate(self._scroll_x, turned) if self._scroll_x else 0.0,
+                self._world_rate(self._scroll_y, turned) if self._scroll_y else 0.0,
+            ]
             speed_x, speed_y = (self._tilt_speed(tilt) for tilt in self._scroll_tilt)
             # Straight from the tilt, no smoothing: the tilt is an angle, so it is already smooth,
             # and averaging the speed only made it lag (felt like a dead zone).
@@ -579,6 +589,21 @@ class MouseController:
         if any(steps):
             self._scroll_remainder = [r - step for r, step in zip(self._scroll_remainder, steps, strict=True)]
             self.sink.scroll(steps[0], steps[1])
+        if self.scroll_log_path is not None and len(self._scroll_log) < 20000:
+            self._scroll_log.append((now, dt, *self._scroll_tilt, *self._scroll_velocity, *steps))
+
+    def _write_scroll_log(self) -> None:
+        """The last scroll hold, one row per frame, for checking how scrolling behaves."""
+        rows, self._scroll_log = self._scroll_log, []
+        start = rows[0][0]
+        lines = ["t_s,dt_ms,tilt_right_deg,tilt_down_deg,speed_up_px_s,speed_left_px_s,sent_up_px,sent_left_px"]
+        for now, dt, right, down, up_v, left_v, up_px, left_px in rows:
+            lines.append(f"{now - start:.4f},{(dt or 0) * 1000:.1f},{right:.2f},{down:.2f},"
+                         f"{up_v:.1f},{left_v:.1f},{up_px},{left_px}")
+        try:
+            self.scroll_log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError:
+            pass  # Only a diagnostic.
 
     def _tilt_speed(self, degrees: float) -> float:
         """Speed mode: scroll px/s for a tilt, signed; nothing within the dead zone."""
