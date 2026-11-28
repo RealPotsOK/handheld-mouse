@@ -132,6 +132,10 @@ def create_app(
     async def page():
         return (STATIC / "index.html").read_text(encoding="utf-8").replace("__PAGE_VERSION__", page_version)
 
+    @app.get("/wheel-test", response_class=HTMLResponse)
+    async def wheel_test():
+        return (STATIC / "wheel-test.html").read_text(encoding="utf-8")
+
     @app.get("/api/state")
     async def api_state():
         return {"controller": controller.state.snapshot(), "mouse": mouse.snapshot(), "page": page_version}

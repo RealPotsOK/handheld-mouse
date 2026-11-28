@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scroll test</title>
+<style>
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; }
+  #panel { position: fixed; top: 0; left: 0; right: 0; background: #fff; border-bottom: 1px solid #ccc;
+           padding: 10px 14px; z-index: 1; white-space: pre; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  #content div { height: 40px; border-bottom: 1px solid #eee; padding-left: 14px; line-height: 40px; }
+</style>
+</head>
+<body>
+<div id="panel">Point at this page, hold the scroll button and tilt slowly for a few seconds.</div>
+<div id="content" style="padding-top: 260px"></div>
+<script>
+  // Records what the browser receives for each scroll event, to see how scrolling is turned into motion.
+  const content = document.getElementById("content");
+  for (let i = 0; i < 3000; i++) content.append(Object.assign(document.createElement("div"), { textContent: "Line " + i }));
+  window.scrollTo(0, 60000);
+  const events = [];
+  let last = window.scrollY;
+  window.addEventListener("wheel", (e) => {
+    events.push({ t: performance.now(), dy: e.deltaY, dx: e.deltaX, mode: e.deltaMode, y: null });
+    const entry = events[events.length - 1];
+    requestAnimationFrame(() => requestAnimationFrame(() => { entry.y = window.scrollY; }));
+  }, { passive: true });
+  const moves = [];  // Every change of the page position, with its time.
+  (function watch() {
+    const y = window.scrollY;
+    if (y !== last) { moves.push({ t: performance.now(), d: y - last }); last = y; }
+    requestAnimationFrame(watch);
+  })();
+  function summary() {
+    const recent = events.slice(-400);
+    if (!recent.length) return "No scroll events yet.\nPoint at this page, hold the scroll button and tilt slowly for a few seconds.";
+    const span = (recent[recent.length - 1].t - recent[0].t) / 1000 || 1;
+    const count = (key) => { const c = {}; for (const e of recent) c[e[key]] = (c[e[key]] || 0) + 1; return c; };
+    const recentMoves = moves.filter((m) => m.t >= recent[0].t);
+    const sizes = {}; for (const m of recentMoves) { const k = Math.round(m.d * 10) / 10; sizes[k] = (sizes[k] || 0) + 1; }
+    const gaps = recentMoves.slice(1).map((m, i) => m.t - recentMoves[i].t);
+    return [
+      `events: ${recent.length} over ${span.toFixed(2)} s (${(recent.length / span).toFixed(1)}/s)`,
+      `deltaMode counts (0 = pixels, 1 = lines): ${JSON.stringify(count("mode"))}`,
+      `deltaY values: ${JSON.stringify(count("dy"))}`,
+      `deltaX values: ${JSON.stringify(count("dx"))}`,
+      `page moves: ${recentMoves.length}, sizes (px: count): ${JSON.stringify(sizes)}`,
+      `time between page moves (ms): ${gaps.length ? Math.min(...gaps).toFixed(0) + " min / " + (gaps.reduce((a, b) => a + b, 0) / gaps.length).toFixed(0) + " avg / " + Math.max(...gaps).toFixed(0) + " max" : "-"}`,
+      `scrolled in total: ${recentMoves.reduce((a, m) => a + m.d, 0).toFixed(1)} px`,
+      "last events (ms, deltaY, mode):",
+      recent.slice(-12).map((e) => `  ${(e.t - recent[0].t).toFixed(0)}  ${e.dy}  ${e.mode}`).join("\n"),
+    ].join("\n");
+  }
+  setInterval(() => { document.getElementById("panel").textContent = summary(); }, 250);
+</script>
+</body>
+</html>
