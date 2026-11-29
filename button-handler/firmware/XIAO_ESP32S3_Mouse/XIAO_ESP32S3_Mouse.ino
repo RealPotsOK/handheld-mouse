@@ -24,7 +24,7 @@
 //
 // Serial protocol (115200, one command per line):
 //   info | get | getdefaults | set <key> <value> | set orient <forward> <up> | save | defaults |
-//   recal | live on | live off
+//   recal | live on | live off | rec <seconds> (every sample as "r ..." lines; rec 0 stops)
 // Replies: "info {json}", "settings {json}", "defaults {json}", "ok <key>", "err <message>",
 // "saved", and "live {json}" 20 times a second while live is on.
 
@@ -183,6 +183,8 @@ uint8_t bleSentButtons = 0;
 Preferences prefs;
 bool liveOn = false;
 uint32_t liveAt = 0;
+uint32_t recordUntil = 0;           // Recording every sample for the settings page until then (ms).
+int sampleStep[2]{};                // Pointer counts this sample added, for the recording.
 char line[160];
 size_t lineLength = 0;
 
@@ -465,6 +467,8 @@ void addPending(float *remainder, float dx, float dy, int32_t &x, int32_t &y) {
   remainder[1] -= stepY;
   x += stepX;
   y += stepY;
+  sampleStep[0] = stepX;
+  sampleStep[1] = stepY;
 }
 
 void scrollMotion(const float *scaled, float dt) {
@@ -494,6 +498,7 @@ void scrollMotion(const float *scaled, float dt) {
     for (int i = 0; i < 2; ++i) scrollVelocity[i] += (wanted[i] - scrollVelocity[i]) * blend;
   }
   addPending(scrollRemainder, scrollVelocity[0] * dt, scrollVelocity[1] * dt, pendingWheel, pendingPan);
+  sampleStep[0] = sampleStep[1] = 0;  // The recording's counts are the pointer's only.
 }
 
 void processMotion() {
@@ -898,6 +903,10 @@ void handleCommand(char *command) {
   } else if (!strcmp(command, "recal")) {
     restartCalibration();
     Serial.println("ok recal");
+  } else if (!strncmp(command, "rec ", 4)) {
+    const long seconds = strtol(command + 4, nullptr, 10);
+    recordUntil = millis() + static_cast<uint32_t>(constrain(seconds, 0L, 60L)) * 1000;
+    Serial.printf("ok rec %ld\n", constrain(seconds, 0L, 60L));
   } else if (!strcmp(command, "live on")) {
     liveOn = true;
   } else if (!strcmp(command, "live off")) {
@@ -951,6 +960,15 @@ void sendLive(uint32_t nowMs) {
                 pinsDown(), pressed, rate[0], rate[1], rate[2], angle[0], angle[1], angle[2], accelG[0],
                 accelG[1], accelG[2], rollText, edgeText, moving ? 1 : 0, anyPressedWithRole(kPauseMove) ? 1 : 0,
                 imuReady ? 1 : 0, imuConfigured ? 1 : 0, usbMounted ? 1 : 0, bleConnected ? 1 : 0, sampleHz);
+}
+
+// Recording: every sample while "rec <seconds>" runs (for looking at how a movement comes out):
+// time ms, gyro deg/s X Y Z, accelerometer g X Y Z, pointer counts X Y, buttons held.
+void recordSample(uint32_t nowMs) {
+  uint8_t pressed = 0;
+  for (int i = 0; i < kButtonCount; ++i) pressed |= button[i].pressed ? 1 << i : 0;
+  Serial.printf("r %lu %.1f %.1f %.1f %.3f %.3f %.3f %d %d %u\n", static_cast<unsigned long>(nowMs), rate[0], rate[1],
+                rate[2], accelG[0], accelG[1], accelG[2], sampleStep[0], sampleStep[1], pressed);
 }
 
 // LED --------------------------------------------------------------------------------------------
@@ -1010,7 +1028,9 @@ void loop() {
   }
   const bool sample = updateImu(nowMs, nowUs);
   updateButtons(nowMs);
+  sampleStep[0] = sampleStep[1] = 0;
   if (sample) processMotion();
+  if (sample && static_cast<int32_t>(recordUntil - nowMs) > 0) recordSample(nowMs);
   sendOutput(nowMs);
   sendLive(nowMs);
   updateLed(nowMs);

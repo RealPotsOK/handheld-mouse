@@ -307,6 +307,17 @@ int main() {
   CHECK(fabsf(bias[1] - gyroBias[1]) < 0.1f, "set down still: a real 0.6 deg/s drift is tracked: bias %.2f (true %.2f)", bias[1], gyroBias[1]);
   send("set acceleration 1\n");
 
+  // Recording every sample, with the counts sent.
+  level(); reset(); serialOut.clear(); serialIn = "rec 2\n"; run(0.05f);
+  turn(40, 0, 0); run(0.2f); turn(0, 0, 0); run(0.1f);
+  long recorded = 0; int lines = 0;
+  for (size_t at = 0; (at = serialOut.find("\nr ", at)) != std::string::npos; ++at) {
+    unsigned long t; float g[6]; int cx, cy; unsigned b;
+    if (sscanf(serialOut.c_str() + at + 1, "r %lu %f %f %f %f %f %f %d %d %u", &t, g, g + 1, g + 2, g + 3, g + 4, g + 5, &cx, &cy, &b) == 10) { recorded += cx; ++lines; }
+  }
+  CHECK(lines >= 60 && recorded == moveX && moveX > 30, "rec: every sample (%d lines in 0.35 s) with the counts sent (%ld of %ld)", lines, recorded, moveX);
+  send("rec 0\n");
+
   // Unplugged and no Bluetooth connection: nothing is queued up.
   simUsbMounted = false;
   reset(); turn(40, 0, 0); run(0.2f); turn(0, 0, 0);

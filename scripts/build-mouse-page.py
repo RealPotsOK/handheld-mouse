@@ -52,6 +52,20 @@ CONNECT = """
   </section>
 """
 
+RECORD = """
+  <section class="card" id="record-card">
+    <h2>Record a movement</h2>
+    <p class="muted small" style="margin:0 0 8px">Records every motion reading (200 a second) and what the
+      controller sent, then saves it as a file, for looking at exactly how a movement comes out.</p>
+    <div class="row">
+      <select id="record-seconds"><option value="5">5 s</option><option value="10" selected>10 s</option>
+        <option value="20">20 s</option><option value="30">30 s</option></select>
+      <button id="record">Record</button>
+      <span class="small" id="record-status"></span>
+    </div>
+  </section>
+"""
+
 SHIM = r"""
 <script>
 // Web Serial in place of the GestureGame app: the page below asks /api/... as it does in the app,
@@ -72,6 +86,10 @@ SHIM = r"""
   }
 
   function handle(line) {
+    if (line.startsWith("r ")) {
+      if (GG.recording) GG.recording.push(line.slice(2));
+      return;
+    }
     if (line.startsWith("live ")) {
       try { GG.live = JSON.parse(line.slice(5)); GG.liveAt = Date.now(); } catch { /* A torn line. */ }
       return;
@@ -248,10 +266,40 @@ SHIM = r"""
     }
   }
 
+  // Records every sample for a few seconds and downloads it as a CSV file.
+  async function record() {
+    const seconds = Number($("record-seconds").value);
+    $("record").disabled = true;
+    try {
+      GG.recording = [];
+      await command(`rec ${seconds}`, (l) => l.startsWith("ok rec") || l.startsWith("err "));
+      for (let left = seconds; left > 0; left--) {
+        $("record-status").textContent = `Recording… ${left} s`;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const rows = GG.recording;
+      GG.recording = null;
+      const csv = "t_ms,gyro_x,gyro_y,gyro_z,accel_x,accel_y,accel_z,counts_x,counts_y,buttons\n"
+        + rows.map((row) => row.trim().split(/\s+/).join(",")).join("\n") + "\n";
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+      const link = Object.assign(document.createElement("a"), {
+        href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `gesture-recording-${stamp}.csv`,
+      });
+      link.click();
+      $("record-status").textContent = `Saved ${rows.length} samples as ${link.download} (in Downloads).`;
+    } catch (error) {
+      GG.recording = null;
+      $("record-status").textContent = "Could not record: " + (error.message || error);
+    }
+    $("record").disabled = false;
+  }
+
   window.ggConnect = connect;
   window.ggImport = importFile;
   document.addEventListener("DOMContentLoaded", () => {
     $("connect").onclick = connect;
+    $("record").onclick = record;
     $("import").onchange = (event) => { if (event.target.files[0]) importFile(event.target.files[0]); event.target.value = ""; };
   });
 })();
@@ -265,7 +313,7 @@ REPLACEMENTS = [
     (
         '<p class="sub">Arm the controller to let it drive the pointer. Then use the button set to toggle movement (the thumb by default).</p>',
         '<p class="sub">Settings for the controller with the mouse firmware: it works as a USB or Bluetooth mouse on '
-        "its own, with no app running. Changes are stored on the controller.</p>\n" + CONNECT,
+        "its own, with no app running. Changes are stored on the controller.</p>\n" + CONNECT + RECORD,
     ),
     ("</style>", CSS + "</style>"),
     ("<script>", SHIM + "<script>"),
