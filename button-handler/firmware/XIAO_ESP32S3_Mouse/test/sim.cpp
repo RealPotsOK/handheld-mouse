@@ -288,6 +288,25 @@ int main() {
   CHECK(has("live {"), "live: starts again once the buffer empties");
   send("live off\n");
 
+  // Slow and fast turns move the same distance (acceleration 0): slow movement isn't taken for drift.
+  send("set acceleration 0\n");
+  if (!moving) press(THUMB, 0.05f);
+  const float speeds[] = {1, 3, 10, 100, 300};
+  long counts[5];
+  for (int i = 0; i < 5; ++i) {
+    level(); reset();
+    turn(0, -speeds[i], 0); run(20.0f / speeds[i]); turn(0, 0, 0); run(0.1f);
+    counts[i] = -moveY;
+  }
+  bool same = true;
+  for (long c : counts) same = same && labs(c - 240) <= 8;
+  CHECK(same, "20 deg up at 1, 3, 10, 100, 300 deg/s: %ld %ld %ld %ld %ld counts (240 each)", counts[0], counts[1], counts[2], counts[3], counts[4]);
+  CHECK(fabsf(bias[1] - gyroBias[1]) < 0.1f, "and the drift tracking left the bias alone: %.2f (true %.2f)", bias[1], gyroBias[1]);
+  // Set down: a real drift (the sensor warming up) is still tracked.
+  gyroBias[1] += 0.6f; level(); run(4.0f);
+  CHECK(fabsf(bias[1] - gyroBias[1]) < 0.1f, "set down still: a real 0.6 deg/s drift is tracked: bias %.2f (true %.2f)", bias[1], gyroBias[1]);
+  send("set acceleration 1\n");
+
   // Unplugged and no Bluetooth connection: nothing is queued up.
   simUsbMounted = false;
   reset(); turn(40, 0, 0); run(0.2f); turn(0, 0, 0);
