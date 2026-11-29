@@ -187,6 +187,10 @@
     <div class="field"><label for="axis_y">Up / down</label><select id="axis_y"></select></div>
     <div class="field"><label for="axis_yaw">Also left / right</label><select id="axis_yaw"></select>
       <span class="hint muted small">An extra rotation added to left / right, or Off.</span></div>
+    <div class="field"><label for="straighten">Straighten up / down</label>
+      <div class="slider"><input type="range" id="straighten" min="-30" max="30" step="0.5"><output id="straighten_out"></output></div>
+      <span class="hint muted small">If moving straight up drifts sideways (most wrists turn a little as they bend), set how far, and it's corrected: straight up goes straight up, and a bit left is as easy as a bit right. Left / right movement itself is unchanged.
+        <br><button id="straighten-go" style="margin-top:6px">Measure</button> <span id="straighten-text"></span></span></div>
     <div class="field"><label>Follow gravity</label>
       <div class="checks">
         <label><input type="checkbox" id="follow_all"> All</label>
@@ -278,7 +282,7 @@
   let lastState = null;   // The latest /api/state reply.
   let detecting = null;   // { bit, baseline: Set of pins already down, until }
   let wizard = null;      // { step: 1 | 2, samples, startAngles }
-  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_speed", "scroll_deadzone", "scroll_acceleration", "scroll_smoothing", "edge_angle", "edge_angle_y", "edge_speed", "edge_acceleration"];
+  const SLIDERS = ["pointer_speed", "x_speed", "y_speed", "z_speed", "acceleration", "scroll_distance", "scroll_speed", "scroll_deadzone", "scroll_acceleration", "scroll_smoothing", "edge_angle", "edge_angle_y", "edge_speed", "edge_acceleration", "straighten"];
   const SCROLL_MODES = {
     move: "Follow the motion",
     speed: "Speed (tilt sets a speed)",
@@ -297,6 +301,7 @@
     edge_angle_y: (v) => (v === 0 ? "Off" : v + "°"),
     edge_speed: (v) => Math.round(v * 100) / 100 + "×",
     edge_acceleration: (v) => Math.round(v * 100) + "%",
+    straighten: (v) => (v === 0 ? "Off" : `${Math.abs(v)}° (up drifted ${v > 0 ? "right" : "left"})`),
     scroll_smoothing: (v) => (v === 0 ? "Off" : Math.round(v * 1000) + " ms"),
   };
   let actionError = null;
@@ -755,6 +760,28 @@
   $("disarm").onclick = () => post("/api/mouse/disarm");
   $("recalibrate").onclick = () => post("/api/controller/recalibrate");
   $("app-record").onclick = () => post("/api/record?seconds=" + $("app-record-seconds").value);
+  let straightening = false;
+  $("straighten-go").onclick = async () => {
+    const step = straightening ? "finish" : "start";
+    try {
+      const response = await fetch("/api/straighten/" + step, { method: "POST" });
+      const reply = await response.json();
+      if (!response.ok) throw new Error(reply.detail || response.statusText);
+      straightening = !straightening;
+      $("straighten-go").textContent = straightening ? "Done" : "Measure";
+      if (straightening) {
+        $("straighten-text").textContent = "With pointer movement on, move straight up and down 3 or 4 times, then select Done.";
+      } else {
+        $("straighten").value = reply.degrees;
+        changed();
+        $("straighten-text").textContent = `Measured ${Math.abs(reply.degrees)}° ${reply.degrees >= 0 ? "right" : "left"}. Select Save to keep it.`;
+      }
+    } catch (error) {
+      straightening = false;
+      $("straighten-go").textContent = "Measure";
+      $("straighten-text").textContent = String(error.message || error);
+    }
+  };
   $("save").onclick = saveSettings;
   $("reload").onclick = () => { dirty = false; location.reload(); };
   $("defaults").onclick = () => { fillForm(info.defaults); changed(); };

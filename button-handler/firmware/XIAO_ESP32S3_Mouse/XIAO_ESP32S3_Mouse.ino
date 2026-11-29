@@ -107,7 +107,7 @@ struct Axis {
   int8_t sign;
 };
 
-constexpr uint16_t kSettingsVersion = 4;
+constexpr uint16_t kSettingsVersion = 5;
 struct Settings {
   uint16_t version = kSettingsVersion;
   int8_t pins[kButtonCount] = {10, 9, 0, 8, 7};  // D number of each button, -1 not connected.
@@ -116,6 +116,7 @@ struct Settings {
   float pointerSpeed = 1, xSpeed = 1, ySpeed = 1, zSpeed = 1, acceleration = 1;
   bool followRoll = false, followPitch = true, followTwist = true;
   bool followSteady = true;  // Follow how it is held, not a quick movement's own roll.
+  float straighten = 0;      // Degrees moving straight up drifts right (corrected).
   bool edgeTurn = false;
   float edgeAngle = 35, edgeAngleY = 0, edgeSpeed = 1, edgeAcceleration = 0;
   Axis scrollY{1, 1}, scrollX{0, 1};
@@ -164,6 +165,8 @@ uint32_t sampleCount = 0, rateWindowMs = 0, rateWindowCount = 0;
 float sampleHz = 0;
 
 bool moving = false;
+bool straightening = false;        // Measuring straighten: sums of h*v, v*v and |v| (degrees).
+double straightenSums[3]{};
 float pointerRemainder[2]{}, scrollRemainder[2]{}, scrollVelocity[2]{};
 bool edgeValid = false;            // Edge turning: the centre is set ...
 double edgeAngles[3]{};            // ... at these angles ...
@@ -542,8 +545,15 @@ void processMotion() {
   }
   float world[3], dx, dy;
   followed(scaled, world);
-  wristMotion(pick(settings.axisX, world) + pick(settings.axisYaw, world), pick(settings.axisY, world),
-              dt, dx, dy);
+  float horizontal = pick(settings.axisX, world) + pick(settings.axisYaw, world);
+  const float vertical = pick(settings.axisY, world);
+  if (straightening) {  // Measuring: how much left / right comes with up / down.
+    straightenSums[0] += horizontal * vertical * dt;
+    straightenSums[1] += vertical * vertical * dt;
+    straightenSums[2] += fabsf(vertical) * dt;
+  }
+  horizontal += tanf(radians(settings.straighten)) * vertical;  // Straighten up / down.
+  wristMotion(horizontal, vertical, dt, dx, dy);
   if (settings.edgeTurn) {
     // Past an edge from the centre the pointer keeps moving, like a joystick.
     if (!edgeValid) {
@@ -818,6 +828,7 @@ bool applySetting(const char *key, const char *value) {
   if (!strcmp(key, "follow_gravity_pitch")) return parseBool(value, s.followPitch);
   if (!strcmp(key, "follow_gravity_twist")) return parseBool(value, s.followTwist);
   if (!strcmp(key, "follow_gravity_steady")) return parseBool(value, s.followSteady);
+  if (!strcmp(key, "straighten")) return parseNumber(value, -30, 30, s.straighten);
   if (!strcmp(key, "edge_turn")) return parseBool(value, s.edgeTurn);
   if (!strcmp(key, "edge_angle")) return parseNumber(value, 5, 90, s.edgeAngle);
   if (!strcmp(key, "edge_angle_y")) return parseNumber(value, 0, 90, s.edgeAngleY);
@@ -851,15 +862,15 @@ bool validSettings(const Settings &s) {
 void loadSettings() {
   Settings stored;
   prefs.begin("ggmouse", true);
-  const bool found = prefs.getBytesLength("s4") == sizeof(Settings) &&
-                     prefs.getBytes("s4", &stored, sizeof(Settings)) == sizeof(Settings);
+  const bool found = prefs.getBytesLength("s5") == sizeof(Settings) &&
+                     prefs.getBytes("s5", &stored, sizeof(Settings)) == sizeof(Settings);
   prefs.end();
   if (found && validSettings(stored)) settings = stored;
 }
 
 bool saveSettings() {
   if (!prefs.begin("ggmouse", false)) return false;
-  const bool ok = prefs.putBytes("s4", &settings, sizeof(Settings)) == sizeof(Settings);
+  const bool ok = prefs.putBytes("s5", &settings, sizeof(Settings)) == sizeof(Settings);
   prefs.end();
   return ok;
 }
@@ -884,10 +895,10 @@ void printSettings(const char *tag, const Settings &s) {
                 "\"acceleration\":%g,",
                 a[0], a[1], a[2], a[3], a[4], s.pointerSpeed, s.xSpeed, s.ySpeed, s.zSpeed, s.acceleration);
   Serial.printf("\"follow_gravity_roll\":%s,\"follow_gravity_pitch\":%s,\"follow_gravity_twist\":%s,"
-                "\"follow_gravity_steady\":%s,\"edge_turn\":%s,\"edge_angle\":%g,\"edge_angle_y\":%g,\"edge_speed\":%g,"
+                "\"follow_gravity_steady\":%s,\"straighten\":%g,\"edge_turn\":%s,\"edge_angle\":%g,\"edge_angle_y\":%g,\"edge_speed\":%g,"
                 "\"edge_acceleration\":%g,",
                 s.followRoll ? "true" : "false", s.followPitch ? "true" : "false",
-                s.followTwist ? "true" : "false", s.followSteady ? "true" : "false", s.edgeTurn ? "true" : "false", s.edgeAngle, s.edgeAngleY,
+                s.followTwist ? "true" : "false", s.followSteady ? "true" : "false", s.straighten, s.edgeTurn ? "true" : "false", s.edgeAngle, s.edgeAngleY,
                 s.edgeSpeed, s.edgeAcceleration);
   Serial.printf("\"scroll_axis_y\":\"%s\",\"scroll_axis_x\":\"%s\",\"scroll_distance\":%g,"
                 "\"scroll_smoothing\":%g,\"scroll_mode\":\"%s\",\"scroll_speed\":%g,\"scroll_deadzone\":%g,"
@@ -934,6 +945,16 @@ void handleCommand(char *command) {
     const long seconds = strtol(command + 4, nullptr, 10);
     recordUntil = millis() + static_cast<uint32_t>(constrain(seconds, 0L, 60L)) * 1000;
     Serial.printf("ok rec %ld\n", constrain(seconds, 0L, 60L));
+  } else if (!strcmp(command, "straighten start")) {
+    straightenSums[0] = straightenSums[1] = straightenSums[2] = 0;
+    straightening = true;
+    Serial.println("ok straighten");
+  } else if (!strcmp(command, "straighten end")) {
+    const bool was = straightening;
+    straightening = false;
+    if (!was) Serial.println("err Not measuring: select Measure first.");
+    else if (straightenSums[2] < 60) Serial.println("err Not enough up and down movement: with pointer movement on, move straight up and down a few times.");
+    else Serial.printf("straighten %.1f\n", degrees(atanf(static_cast<float>(-straightenSums[0] / straightenSums[1]))));
   } else if (!strcmp(command, "live on")) {
     liveOn = true;
   } else if (!strcmp(command, "live off")) {

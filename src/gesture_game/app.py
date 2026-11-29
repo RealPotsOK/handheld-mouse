@@ -177,6 +177,18 @@ def create_app(
         current["settings"], current["load_error"] = new, None
         return settings_reply()
 
+    @app.post("/api/straighten/start", dependencies=[Depends(require_local)])
+    async def straighten_start():
+        mouse.start_straighten()
+        return {"ok": True}
+
+    @app.post("/api/straighten/finish", dependencies=[Depends(require_local)])
+    async def straighten_finish():
+        try:
+            return {"degrees": round(mouse.finish_straighten(), 1)}
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+
     @app.post("/api/record", dependencies=[Depends(require_local)])
     async def record(seconds: float = 20):
         """Record every frame for a few seconds into data/recording-<time>.csv."""

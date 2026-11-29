@@ -240,6 +240,16 @@ SHIM = r"""
         return json({ ok: true });
       }
       if (path === "/api/mouse/arm" || path === "/api/mouse/disarm") return json(state().mouse);
+      if (path === "/api/straighten/start") {
+        const answer = await command("straighten start", (l) => l.startsWith("ok straighten") || l.startsWith("err "));
+        if (answer.startsWith("err ")) throw new Error(answer.slice(4));
+        return json({ ok: true });
+      }
+      if (path === "/api/straighten/finish") {
+        const answer = await command("straighten end", (l) => l.startsWith("straighten ") || l.startsWith("err "));
+        if (answer.startsWith("err ")) throw new Error(answer.slice(4));
+        return json({ degrees: Number(answer.split(" ")[1]) });
+      }
     } catch (error) {
       return json({ detail: error.message || String(error) }, 422);
     }

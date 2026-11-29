@@ -115,6 +115,9 @@ class MouseSettings:
     follow_gravity: bool = True   # Master switch for follow_gravity_axes (see _world_rate).
     follow_gravity_axes: tuple[bool, bool, bool] = (False, True, True)  # Roll, pitch, twist.
     gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
+    up_skew: float = 0.0          # Straighten up / down: this much of the up / down motion is added
+                                  # to left / right (tan of the angle; + leans down to the right, so
+                                  # it corrects moving up drifting right).
     posture_settle_s: float = 0.5   # Follow gravity follows how it is held, not the movement: a new
     posture_still_dps: float = 30.0  # way of holding it is taken up only after holding steady (turning
     posture_tau_s: float = 0.1      # slower than this) this long, then over about posture_tau_s.
@@ -227,6 +230,7 @@ class MouseController:
         self._frame_step = (0, 0)                      # Pointer points this frame moved (recording).
         self._scroll_up0: list[float] | None = None    # Speed mode: which way was up when pressed.
         self._steady_s = 0.0                           # How long it has been held steady (posture).
+        self._straighten: list[float] | None = None    # Measuring straighten: sums of h*v, v*v, |v|.
         self._posture: list[float] | None = None       # How it is held (follow gravity); see _update_posture.
         self._edge_ref: tuple | None = None            # Edge turning: (angles, up) at the centre.
         self._edge_angles: tuple[float, float] | None = None  # Edge turning: (right, down) degrees from it.
@@ -411,6 +415,22 @@ class MouseController:
             finally:
                 self._record(frame, rates, now)
 
+    def start_straighten(self) -> None:
+        """Start measuring how much left / right the wrist adds to moving straight up and down."""
+        with self._lock:
+            self._straighten = [0.0, 0.0, 0.0]
+
+    def finish_straighten(self) -> float:
+        """The straighten angle (degrees, + when moving up drifts right) from the up and down
+        movement since start_straighten: the left / right that comes with it, least squares."""
+        with self._lock:
+            sums, self._straighten = self._straighten, None
+        if sums is None:
+            raise ValueError("Not measuring: select Measure first.")
+        if sums[2] < 60:  # Degrees of up and down in all: a few moves.
+            raise ValueError("Not enough up and down movement: with pointer movement on, move straight up and down a few times.")
+        return math.degrees(math.atan(-sums[0] / sums[1]))
+
     def start_recording(self, path: Path, seconds: float) -> None:
         """Record every frame for `seconds` (gyro, accelerometer, gravity estimate, what the pointer
         did), then write it to `path` as CSV, for looking at how a movement comes out."""
@@ -504,6 +524,11 @@ class MouseController:
         if self._axis_yaw is not None:
             horizontal += self._world_rate(self._axis_yaw, rates)
         vertical = self._world_rate(self._axis_y, rates)
+        if self._straighten is not None:  # Measuring: how much left / right comes with up / down.
+            self._straighten[0] += horizontal * vertical * dt
+            self._straighten[1] += vertical * vertical * dt
+            self._straighten[2] += abs(vertical) * dt
+        horizontal += self.settings.up_skew * vertical  # Straighten up / down (see up_skew).
         dx, dy = self._wrist_motion(horizontal, vertical, dt)
         edge_x, edge_y = self._edge_turn(frame.angle_mdeg)
         dx += edge_x * dt

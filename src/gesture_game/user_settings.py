@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -83,6 +84,7 @@ class ControllerSettings(BaseModel):
     follow_gravity_pitch: bool = True
     follow_gravity_twist: bool = True
     follow_gravity_steady: bool = True  # Follow how it is held, not a quick movement's own roll.
+    straighten: float = Field(0.0, ge=-30.0, le=30.0)  # Degrees moving straight up drifts right (corrected).
     # Edge turning: past an edge angle from the centre, the pointer keeps moving like a joystick.
     edge_turn: bool = False
     edge_angle: float = Field(35.0, ge=5.0, le=90.0)    # Left / right edge, degrees from the centre.
@@ -151,6 +153,7 @@ class ControllerSettings(BaseModel):
             acceleration=self.acceleration,
             follow_gravity_axes=(self.follow_gravity_roll, self.follow_gravity_pitch, self.follow_gravity_twist),
             posture_settle_s=0.5 if self.follow_gravity_steady else 0.0,
+            up_skew=math.tan(math.radians(self.straighten)),
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,

@@ -1086,3 +1086,32 @@ def test_holding_it_a_new_way_is_taken_up_after_settling():
     y = rig.sink.y
     rig.run(40, rate=(0, 40, 0))
     assert abs(rig.sink.y - y) <= 2  # Pitch is sideways in the world now.
+
+
+def test_straighten_corrects_moving_up_drifting_right():
+    import math as m
+    drift = (0.12, -1.0, 0)  # Up with a little roll right, like the wrist does: drifts about 7 deg right.
+    def up(settings):
+        rig = Rig(settings).armed()
+        toggle_on(rig)
+        start = list(rig.sink.travel)
+        rig.run(40, rate=tuple(40 * v for v in drift))
+        dx, dy = rig.sink.travel[0] - start[0], rig.sink.travel[1] - start[1]
+        return m.degrees(m.atan2(dx, -dy))
+    plain = MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False)
+    assert up(plain) == pytest.approx(6.8, abs=0.5)
+    rig = Rig(plain).armed()
+    toggle_on(rig)
+    rig.mouse.start_straighten()
+    for _ in range(3):  # Measure: up and down a few times.
+        rig.run(60, rate=tuple(40 * v for v in drift))  # 12 degrees up ...
+        rig.run(60, rate=tuple(-40 * v for v in drift))  # ... and down.
+    degrees = rig.mouse.finish_straighten()
+    assert degrees == pytest.approx(6.8, abs=0.3)
+    assert up(replace(plain, up_skew=m.tan(m.radians(degrees)))) == pytest.approx(0, abs=0.5)
+    right = Rig(replace(plain, up_skew=m.tan(m.radians(degrees)))).armed()  # Left / right unchanged.
+    toggle_on(right)
+    right.run(40, rate=(40, 0, 0))
+    assert right.sink.travel[1] == 0 and right.sink.travel[0] == pointer_travel((40, 0, 0), settings=plain)[0]
+    with pytest.raises(ValueError, match="Not measuring"):
+        rig.mouse.finish_straighten()

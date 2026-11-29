@@ -266,6 +266,24 @@ int main() {
   send("set follow_gravity_roll false\n");
   level();
 
+  // Straighten: moving up with a little roll right drifts right; measured and corrected.
+  {
+    auto upAngle = [&]() { level(); reset(); turn(4.8f, -40, 0); run(0.3f); turn(0, 0, 0); run(0.05f);
+                           return degrees(atan2f((float)moveX, (float)-moveY)); };
+    const float drift = upAngle();
+    send("straighten start\n");
+    for (int i = 0; i < 3; ++i) { turn(4.8f, -40, 0); run(0.3f); turn(-4.8f, 40, 0); run(0.3f); }
+    turn(0, 0, 0); run(0.05f);
+    send("straighten end\n");
+    float measured = 0; sscanf(serialOut.c_str(), "straighten %f", &measured);
+    CHECK(drift > 5 && fabsf(measured - drift) < 0.8f, "straighten: up drifts %.1f deg right, measured %.1f", drift, measured);
+    char line[64]; snprintf(line, sizeof line, "set straighten %.1f\n", measured); send(line);
+    const float fixed = upAngle();
+    CHECK(fabsf(fixed) < 1, "straightened: up goes straight up (%.1f deg)", fixed);
+    send("set straighten 0\n");
+  }
+  level();
+
   // Edge turning: past the edge it keeps moving, like a joystick.
   send("set edge_turn true\nset edge_angle 20\n");
   press(THUMB, 0.05f); press(THUMB, 0.05f);  // Off and on again: the centre is here.
