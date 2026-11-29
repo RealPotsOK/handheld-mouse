@@ -86,8 +86,9 @@ constexpr float kScrollSpeedBase = 30.0f; // Scroll speed 1x: px/s per degree pa
 constexpr float kPxPerNotch = 120.0f;     // ... sent as wheel notches of about this many pixels.
 constexpr float kAccelRefDeg = 5.0f;      // Scroll / edge acceleration keeps the speed this far past.
 constexpr float kGravityTauS = 0.5f;
-constexpr float kPostureTauS = 0.3f;      // Follow gravity takes up how it is held over about this ...
-constexpr float kPostureStillDps = 60.0f; // ... only while turning slower than this.
+constexpr float kPostureSettleS = 0.5f;   // Follow gravity takes up a new way of holding it only after
+constexpr float kPostureStillDps = 30.0f; // it has been held steady (slower than this) this long ...
+constexpr float kPostureTauS = 0.1f;      // ... then over about this long.
 constexpr float kTapStillDeg = 2.0f;      // A scroll press turned more than this is not a middle click.
 constexpr uint32_t kScrollTapMs = 300;
 constexpr uint32_t kBleReportMs = 10;     // Bluetooth reports at most every 10 ms (movement is summed).
@@ -157,6 +158,7 @@ float accelG[3]{};
 float gravity[3]{0, 0, 1};  // Up, in sensor axes.
 bool gravityValid = false;
 float posture[3]{0, 0, 1};  // How it is held (up, sensor axes) for follow gravity; see updatePosture.
+float steadyS = 0;          // How long it has been held steady.
 float sampleDt = 0;         // Seconds since the previous sample, 0 when unknown.
 uint32_t sampleCount = 0, rateWindowMs = 0, rateWindowCount = 0;
 float sampleHz = 0;
@@ -354,15 +356,19 @@ void updateGravity() {
   for (int i = 0; i < 3; ++i) gravity[i] = size > 0 ? g[i] / size : g[i];
 }
 
-// How it is held, for follow gravity: the gravity estimate, followed only while turning slowly and
-// over kPostureTauS. A quick flick or twirl keeps the mapping it started with (its own roll would
-// otherwise turn its pitch and twist sideways half way); holding it a new way is taken up after.
+// How it is held, for follow gravity: taken from the gravity estimate only once it has been held
+// steady for kPostureSettleS. A quick flick that rolls the controller keeps the mapping it started
+// with (its own roll would otherwise turn its pitch and twist sideways half way), and the flick back
+// after a short pause uses that same mapping, so it undoes the way out. Holding it a new way (on its
+// side) is taken up once you settle there.
 void updatePosture() {
   if (!settings.followSteady || sampleDt <= 0) {
     memcpy(posture, gravity, sizeof(posture));
+    steadyS = 0;
     return;
   }
-  if (sqrtf(dot3(rate, rate)) >= kPostureStillDps) return;
+  steadyS = sqrtf(dot3(rate, rate)) < kPostureStillDps ? steadyS + sampleDt : 0;
+  if (steadyS < kPostureSettleS) return;
   const float blend = min(1.0f, sampleDt / kPostureTauS);
   for (int i = 0; i < 3; ++i) posture[i] += (gravity[i] - posture[i]) * blend;
   const float size = sqrtf(dot3(posture, posture));

@@ -257,7 +257,13 @@ int main() {
   send("set follow_gravity_steady false\n");
   reset(); turn(600, 300, 0); run(0.1f); turn(0, 0, 0); run(0.05f);
   CHECK(moveY < pitchOnly * 8 / 10, "steady off: follows the flick's own roll at once, so less goes down: dy=%ld", moveY);
-  send("set follow_gravity_steady true\nset follow_gravity_roll false\n");
+  send("set follow_gravity_steady true\n");
+  level();
+  // The flick back after a short pause undoes the flick out (one mapping for both).
+  reset(); turn(600, 300, -200); run(0.1f); turn(10, -10, 5); run(0.2f); turn(-10, 10, -5); run(0.2f);
+  turn(-600, -300, 200); run(0.1f); turn(0, 0, 0); run(0.05f);
+  CHECK(labs(moveX) <= 3 && labs(moveY) <= 3, "flick out, short pause, flick back: back where it started (%ld, %ld)", moveX, moveY);
+  send("set follow_gravity_roll false\n");
   level();
 
   // Edge turning: past the edge it keeps moving, like a joystick.

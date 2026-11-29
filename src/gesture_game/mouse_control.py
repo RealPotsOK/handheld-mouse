@@ -115,9 +115,10 @@ class MouseSettings:
     follow_gravity: bool = True   # Master switch for follow_gravity_axes (see _world_rate).
     follow_gravity_axes: tuple[bool, bool, bool] = (False, True, True)  # Roll, pitch, twist.
     gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
-    posture_tau_s: float = 0.3    # Follow gravity follows how it is held, not the movement: the
-    posture_still_dps: float = 60.0  # posture catches up over about this long, only while turning
-                                     # slower than this, so a flick's own roll doesn't re-map it.
+    posture_settle_s: float = 0.5   # Follow gravity follows how it is held, not the movement: a new
+    posture_still_dps: float = 30.0  # way of holding it is taken up only after holding steady (turning
+    posture_tau_s: float = 0.1      # slower than this) this long, then over about posture_tau_s.
+                                    # posture_settle_s 0: follow every roll at once.
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
     menu_repeat_delay_s: float = 0.45  # Holding the tilt repeats after this ...
@@ -225,6 +226,7 @@ class MouseController:
         self._recorded: str | None = None              # The last recording's file.
         self._frame_step = (0, 0)                      # Pointer points this frame moved (recording).
         self._scroll_up0: list[float] | None = None    # Speed mode: which way was up when pressed.
+        self._steady_s = 0.0                           # How long it has been held steady (posture).
         self._posture: list[float] | None = None       # How it is held (follow gravity); see _update_posture.
         self._edge_ref: tuple | None = None            # Edge turning: (angles, up) at the centre.
         self._edge_angles: tuple[float, float] | None = None  # Edge turning: (right, down) degrees from it.
@@ -764,20 +766,25 @@ class MouseController:
         return sign * self._followed(rates)[index]
 
     def _update_posture(self, rates, dt) -> None:
-        """How the controller is held (up, sensor axes) for follow gravity: the gravity estimate,
-        but only followed while turning slowly and over posture_tau_s. A fast movement (a flick
-        that rolls and pitches together) keeps the mapping it started with, so its pitch stays up /
-        down and its roll left / right; holding it a new way (on its side) is taken up after."""
+        """How the controller is held (up, sensor axes) for follow gravity.
+
+        Taken from the gravity estimate only once the controller has been held steady for
+        posture_settle_s. A quick flick that rolls the controller keeps the mapping it started
+        with, so its own roll doesn't turn its pitch and twist sideways half way (that bent flicks
+        up), and the flick back after a short pause uses that same mapping, so it undoes the way
+        out. Holding it a new way (on its side) is taken up once you settle there."""
         g = self._gravity
         if g is None:
             return
-        if self._posture is None or dt is None:
+        settings = self.settings
+        if self._posture is None or dt is None or settings.posture_settle_s <= 0:
             self._posture = list(g)
             return
         speed = math.sqrt(sum(r * r for r in rates)) if rates is not None else 0.0
-        if speed >= self.settings.posture_still_dps:
+        self._steady_s = self._steady_s + dt if speed < settings.posture_still_dps else 0.0
+        if self._steady_s < settings.posture_settle_s:
             return
-        blend = min(1.0, dt / self.settings.posture_tau_s) if self.settings.posture_tau_s > 0 else 1.0
+        blend = min(1.0, dt / settings.posture_tau_s) if settings.posture_tau_s > 0 else 1.0
         p = [old + (new - old) * blend for old, new in zip(self._posture, g, strict=True)]
         size = math.sqrt(sum(v * v for v in p)) or 1.0
         self._posture = [v / size for v in p]

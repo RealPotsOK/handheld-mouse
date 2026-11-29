@@ -1053,7 +1053,36 @@ def test_a_quick_flick_keeps_the_mapping_it_started_with():
     toggle_on(rig)
     rig.run(20, rate=(600, 300, 0))  # 60 degrees of roll and 30 of pitch in 0.1 s.
     assert rig.sink.y - 400 == pytest.approx(down, rel=0.05)
-    instant = Rig(replace(FLAT, posture_still_dps=1e9, posture_tau_s=0.0)).armed()
+    instant = Rig(replace(FLAT, posture_settle_s=0.0)).armed()
     toggle_on(instant)
     instant.run(20, rate=(600, 300, 0))  # Following the roll at once: much of the pitch goes sideways.
     assert instant.sink.y - 400 < down * 0.8
+
+
+def test_a_flick_back_after_a_short_pause_undoes_the_flick_out():
+    # Down-right with a big roll, a short pause (still moving a little), then the same way back.
+    flick = (600, 300, -200)
+    for settings, undone in ((FLAT, True), (replace(FLAT, posture_settle_s=0.0), True)):
+        rig = Rig(settings).armed()
+        toggle_on(rig)
+        start = list(rig.sink.travel)
+        rig.run(20, rate=flick)
+        rig.run(40, rate=(10, -10, 5))  # 0.2 s at the bottom, not quite still.
+        rig.run(40, rate=(-10, 10, -5))
+        rig.run(20, rate=tuple(-r for r in flick))
+        back = [rig.sink.travel[i] - start[i] for i in range(2)]
+        assert max(abs(v) for v in back) <= 3, back
+    # Following how it's held over a short time instead would have changed the mapping in the pause.
+
+
+def test_holding_it_a_new_way_is_taken_up_after_settling():
+    rig = Rig(FLAT).armed()
+    rig.run(100, rate=(180, 0, 0))  # Rolled 90 degrees ...
+    rig.run(60)  # ... 0.3 s later: not yet (the mapping it started with).
+    toggle_on(rig)
+    rig.run(40, rate=(0, 40, 0))
+    assert abs(rig.sink.y - 400) > 20  # Pitch still moves up / down.
+    rig.run(200)  # Held steady for 1 s: taken up.
+    y = rig.sink.y
+    rig.run(40, rate=(0, 40, 0))
+    assert abs(rig.sink.y - y) <= 2  # Pitch is sideways in the world now.
