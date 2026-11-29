@@ -6,16 +6,19 @@
 //                (every 20 ms), while a host is connected. Works on battery power.
 // The host (Python) decodes both in src/gesture_game/controller.py.
 //
-// Arduino IDE, Tools menu (board XIAO_ESP32S3): USB Mode "Hardware CDC and JTAG", USB CDC On
-// Boot "Enabled". (USB-OTG / TinyUSB is for the XIAO_ESP32S3_Mouse firmware instead.)
+// Boards: XIAO ESP32S3 or XIAO ESP32C6 (the pin table below follows the board picked in the IDE).
+// Arduino IDE, Tools menu:
+//   XIAO_ESP32S3: USB Mode "Hardware CDC and JTAG", USB CDC On Boot "Enabled". (USB-OTG / TinyUSB
+//                 is for the XIAO_ESP32S3_Mouse firmware instead.)
+//   XIAO_ESP32C6: USB CDC On Boot "Enabled" (the C6 has only this USB mode).
 //
-// Wiring (XIAO pin label -> GPIO):
-//   GY-521 VCC -> 3V3   GND -> GND   AD0 -> GND   SDA -> D4 (GPIO5)   SCL -> D5 (GPIO6)
+// Wiring (XIAO pin label; the same labels on either board, the GPIOs behind them differ):
+//   GY-521 VCC -> 3V3   GND -> GND   AD0 -> GND   SDA -> D4   SCL -> D5
 //   Buttons: any of D0, D1, D2, D3, D6, D7, D8, D9, D10, other leg to GND (internal pull-ups,
 //   active low). The firmware reports every one of these pins; the GestureGame page shows which
 //   pin each button is on and which button does what (Setup > Buttons), so any grip's wiring works.
 //   Battery: 3.7 V LiPo on the BAT+ / BAT- pads under the board (charges from USB).
-//   Antenna: the included U.FL antenna must be plugged in for reliable Bluetooth.
+//   Antenna (S3): the included U.FL antenna must be plugged in for reliable Bluetooth.
 // Flags bits 0-4 still carry the original five-button grip's layout (top D10, thumb D9, index D0,
 // middle D8, ring D7) for older hosts.
 //
@@ -49,14 +52,24 @@
 
 namespace {
 
+#if defined(CONFIG_IDF_TARGET_ESP32C6)
+// XIAO ESP32C6: D4 = GPIO22, D5 = GPIO23; user LED on GPIO15.
+constexpr int kSda = 22;
+constexpr int kScl = 23;
+// GPIO of each XIAO pin D0..D10; -1 for D4 / D5, the IMU's I2C bus.
+constexpr int kPinGpio[] = {0, 1, 2, 21, -1, -1, 16, 17, 19, 20, 18};
+constexpr int kLedPin = 15;                    // XIAO user LED, active low.
+#else
+// XIAO ESP32S3: D4 = GPIO5, D5 = GPIO6; user LED on GPIO21.
 constexpr int kSda = 5;
 constexpr int kScl = 6;
 // GPIO of each XIAO pin D0..D10; -1 for D4 / D5, the IMU's I2C bus.
 constexpr int kPinGpio[] = {1, 2, 3, 4, -1, -1, 43, 44, 7, 8, 9};
+constexpr int kLedPin = 21;                    // XIAO user LED, active low.
+#endif
 constexpr unsigned kPinCount = sizeof(kPinGpio) / sizeof(kPinGpio[0]);
 // The original five-button grip, for flags bits 0-4: D10 GAZE, D9 MOVE, D0 LEFT, D8 RIGHT, D7 SCROLL.
 constexpr unsigned kLegacyPins[] = {10, 9, 0, 8, 7};
-constexpr int kLedPin = 21;                    // XIAO user LED, active low.
 constexpr uint8_t kImuAddress = 0x68;
 
 constexpr uint8_t kVersion = 3;
