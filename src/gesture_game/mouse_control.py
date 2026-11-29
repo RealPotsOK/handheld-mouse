@@ -401,7 +401,7 @@ class MouseController:
                 dt = ((frame.device_us - previous_us) % (1 << 32)) / 1e6
                 dt = dt if 0 < dt <= 0.05 else None
             self._update_gravity(frame.accel_mg, rates, dt)
-            self._update_posture(rates, dt)
+            self._update_posture(rates, dt, frame.buttons)
             if self._state != "ARMED":
                 self._previous_physical = frame.buttons
                 self._previous_buttons = self._logical(frame.buttons)
@@ -790,7 +790,7 @@ class MouseController:
             return sign * rates[index]
         return sign * self._followed(rates)[index]
 
-    def _update_posture(self, rates, dt) -> None:
+    def _update_posture(self, rates, dt, physical: int = 0) -> None:
         """How the controller is held (up, sensor axes) for follow gravity.
 
         Taken from the gravity estimate only once the controller has been held steady for
@@ -802,8 +802,12 @@ class MouseController:
         if g is None:
             return
         settings = self.settings
-        if self._posture is None or dt is None or settings.posture_settle_s <= 0:
+        pointing = self._state == "ARMED" and self._moving and not self._paused(physical)
+        if self._posture is None or dt is None or settings.posture_settle_s <= 0 or not pointing:
+            # Movement off or paused: nothing moves, so follow how it is held at once; turning
+            # movement on (or letting go of pause) starts from exactly how it is held then.
             self._posture = list(g)
+            self._steady_s = 0.0
             return
         speed = math.sqrt(sum(r * r for r in rates)) if rates is not None else 0.0
         self._steady_s = self._steady_s + dt if speed < settings.posture_still_dps else 0.0

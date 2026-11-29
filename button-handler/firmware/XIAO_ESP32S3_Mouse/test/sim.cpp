@@ -266,6 +266,14 @@ int main() {
   send("set follow_gravity_roll false\n");
   level();
 
+  // Movement off, picked up on its side, movement on straight away: already mapped for its side.
+  press(THUMB, 0.05f); CHECK(!moving, "movement off");
+  turn(180, 0, 0); run(0.5f); turn(0, 0, 0); run(0.02f);  // Rolled 90 deg, no time to settle.
+  press(THUMB, 0.05f);
+  reset(); turn(0, 40, 0); run(0.2f); turn(0, 0, 0); run(0.05f);
+  CHECK(labs(moveY) <= 3, "movement on straight after rolling 90: pitch is already sideways (dy=%ld)", moveY);
+  level();
+
   // Straighten: moving up with a little roll right drifts right; measured and corrected.
   {
     auto upAngle = [&]() { level(); reset(); turn(4.8f, -40, 0); run(0.3f); turn(0, 0, 0); run(0.05f);

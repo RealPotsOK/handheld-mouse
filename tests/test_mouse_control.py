@@ -1077,15 +1077,28 @@ def test_a_flick_back_after_a_short_pause_undoes_the_flick_out():
 
 def test_holding_it_a_new_way_is_taken_up_after_settling():
     rig = Rig(FLAT).armed()
-    rig.run(100, rate=(180, 0, 0))  # Rolled 90 degrees ...
-    rig.run(60)  # ... 0.3 s later: not yet (the mapping it started with).
     toggle_on(rig)
+    rig.run(100, rate=(180, 0, 0))  # Rolled 90 degrees while pointing ...
+    rig.run(60)  # ... 0.3 s later: not yet (the mapping it started with).
+    y = rig.sink.y
     rig.run(40, rate=(0, 40, 0))
-    assert abs(rig.sink.y - 400) > 20  # Pitch still moves up / down.
+    assert abs(rig.sink.y - y) > 20  # Pitch still moves up / down.
     rig.run(200)  # Held steady for 1 s: taken up.
     y = rig.sink.y
     rig.run(40, rate=(0, 40, 0))
     assert abs(rig.sink.y - y) <= 2  # Pitch is sideways in the world now.
+
+
+def test_turning_movement_on_starts_from_how_it_is_held():
+    rig = Rig(FLAT).armed()  # Movement off.
+    rig.run(100, rate=(180, 0, 0))  # Picked up on its side (rolled 90 degrees) ...
+    toggle_on(rig)  # ... and movement turned on straight away (no waiting to settle).
+    y = rig.sink.y
+    rig.run(40, rate=(0, 40, 0))
+    assert abs(rig.sink.y - y) <= 2  # Pitch is already sideways in the world.
+    rig.run(40, rate=(0, 0, 40))  # Twist moves up / down.
+    assert abs(rig.sink.y - y) > 20
+
 
 
 def test_straighten_corrects_moving_up_drifting_right():

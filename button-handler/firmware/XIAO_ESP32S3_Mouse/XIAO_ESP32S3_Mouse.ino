@@ -364,8 +364,12 @@ void updateGravity() {
 // with (its own roll would otherwise turn its pitch and twist sideways half way), and the flick back
 // after a short pause uses that same mapping, so it undoes the way out. Holding it a new way (on its
 // side) is taken up once you settle there.
+bool anyPressedWithRole(uint8_t role);
+
 void updatePosture() {
-  if (!settings.followSteady || sampleDt <= 0) {
+  // Movement off or paused: nothing moves, so follow how it is held at once; turning movement on
+  // (or letting go of pause) starts from exactly how it is held then.
+  if (!settings.followSteady || sampleDt <= 0 || !moving || anyPressedWithRole(kPauseMove)) {
     memcpy(posture, gravity, sizeof(posture));
     steadyS = 0;
     return;
