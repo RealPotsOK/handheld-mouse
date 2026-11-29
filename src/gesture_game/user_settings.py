@@ -82,6 +82,7 @@ class ControllerSettings(BaseModel):
     follow_gravity_roll: bool = False
     follow_gravity_pitch: bool = True
     follow_gravity_twist: bool = True
+    follow_gravity_steady: bool = True  # Follow how it is held, not a quick movement's own roll.
     # Edge turning: past an edge angle from the centre, the pointer keeps moving like a joystick.
     edge_turn: bool = False
     edge_angle: float = Field(35.0, ge=5.0, le=90.0)    # Left / right edge, degrees from the centre.
@@ -149,6 +150,8 @@ class ControllerSettings(BaseModel):
             gain_flat=MouseSettings.gain_flat * self.pointer_speed,
             acceleration=self.acceleration,
             follow_gravity_axes=(self.follow_gravity_roll, self.follow_gravity_pitch, self.follow_gravity_twist),
+            posture_still_dps=60.0 if self.follow_gravity_steady else 1e9,
+            posture_tau_s=0.3 if self.follow_gravity_steady else 0.0,
             axis_gain_x=self.x_speed,
             axis_gain_y=self.y_speed,
             axis_gain_z=self.z_speed,

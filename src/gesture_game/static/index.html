@@ -193,6 +193,8 @@
         <label><input type="checkbox" id="follow_gravity_roll"> Roll <span class="muted" id="role_roll"></span></label>
         <label><input type="checkbox" id="follow_gravity_pitch"> Pitch <span class="muted" id="role_pitch"></span></label>
         <label><input type="checkbox" id="follow_gravity_twist"> Twist <span class="muted" id="role_twist"></span></label></div>
+      <label class="check" style="grid-column:2;padding:2px 0 0;font-weight:400"><input type="checkbox" id="follow_gravity_steady">
+        <span>Only how it's held, not quick movements<br><span class="muted small">Follows the way you're holding it (on its side, say) once you settle, about a third of a second, but not the roll inside a quick flick or twirl, which keeps the mapping it started with. Off: follows every bit of roll at once.</span></span></label>
       <span class="hint muted small">Roll, pitch and twist are the sensor axes from Sensor orientation (shown in brackets). A checked one measures turning about a level, world-fixed direction instead of the sensor's own axis: roll about forward made level, pitch about left made level, twist about straight up. With pitch and twist checked, up / down stays up / down however you roll it (rolled 90°, twist moves it up / down instead of pitch). With roll and twist checked, nose up 90°, twist and roll swap the same way. Unchecked: the raw sensor axis, whatever the pose. Applies to scrolling too.</span></div>
     </details>
     <details class="group" data-key="edge-turning"><summary>Edge turning<span class="dirty-dot" hidden></span></summary>
@@ -572,7 +574,7 @@
       field.append(label, select);
       return field;
     }));
-    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #scroll_mode, #orient_forward, #orient_up, input[type=range], #auto_arm, #edge_turn, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #button-fields select, #pin-fields select")
+    document.querySelectorAll("#axis_x, #axis_y, #axis_yaw, #scroll_axis_y, #scroll_axis_x, #scroll_mode, #orient_forward, #orient_up, input[type=range], #auto_arm, #edge_turn, #follow_gravity_roll, #follow_gravity_pitch, #follow_gravity_twist, #follow_gravity_steady, #button-fields select, #pin-fields select")
       .forEach((el) => el.addEventListener("input", changed));
   }
 
@@ -583,6 +585,7 @@
     for (const bit of BUTTON_ORDER) $("pin_" + bit).value = s.pins[bit];
     $("auto_arm").checked = s.auto_arm;
     $("edge_turn").checked = s.edge_turn;
+    $("follow_gravity_steady").checked = s.follow_gravity_steady;
     for (const axis of FOLLOW_AXES) $("follow_gravity_" + axis).checked = s["follow_gravity_" + axis];
     syncFollowAll();
     showRoles();
@@ -620,6 +623,7 @@
       pins: Object.fromEntries(BUTTON_ORDER.map((bit) => [bit, $("pin_" + bit).value])),
       auto_arm: $("auto_arm").checked,
       edge_turn: $("edge_turn").checked,
+      follow_gravity_steady: $("follow_gravity_steady").checked,
       ...Object.fromEntries(FOLLOW_AXES.map((axis) => ["follow_gravity_" + axis, $("follow_gravity_" + axis).checked])),
     };
   }

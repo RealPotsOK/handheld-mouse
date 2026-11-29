@@ -86,6 +86,8 @@ constexpr float kScrollSpeedBase = 30.0f; // Scroll speed 1x: px/s per degree pa
 constexpr float kPxPerNotch = 120.0f;     // ... sent as wheel notches of about this many pixels.
 constexpr float kAccelRefDeg = 5.0f;      // Scroll / edge acceleration keeps the speed this far past.
 constexpr float kGravityTauS = 0.5f;
+constexpr float kPostureTauS = 0.3f;      // Follow gravity takes up how it is held over about this ...
+constexpr float kPostureStillDps = 60.0f; // ... only while turning slower than this.
 constexpr float kTapStillDeg = 2.0f;      // A scroll press turned more than this is not a middle click.
 constexpr uint32_t kScrollTapMs = 300;
 constexpr uint32_t kBleReportMs = 10;     // Bluetooth reports at most every 10 ms (movement is summed).
@@ -104,7 +106,7 @@ struct Axis {
   int8_t sign;
 };
 
-constexpr uint16_t kSettingsVersion = 3;
+constexpr uint16_t kSettingsVersion = 4;
 struct Settings {
   uint16_t version = kSettingsVersion;
   int8_t pins[kButtonCount] = {10, 9, 0, 8, 7};  // D number of each button, -1 not connected.
@@ -112,6 +114,7 @@ struct Settings {
   Axis axisX{0, 1}, axisY{1, 1}, axisYaw{2, -1};  // Raw sensor axes that move the pointer.
   float pointerSpeed = 1, xSpeed = 1, ySpeed = 1, zSpeed = 1, acceleration = 1;
   bool followRoll = false, followPitch = true, followTwist = true;
+  bool followSteady = true;  // Follow how it is held, not a quick movement's own roll.
   bool edgeTurn = false;
   float edgeAngle = 35, edgeAngleY = 0, edgeSpeed = 1, edgeAcceleration = 0;
   Axis scrollY{1, 1}, scrollX{0, 1};
@@ -153,6 +156,7 @@ float rate[3]{};            // Bias-corrected deg/s, this sample.
 float accelG[3]{};
 float gravity[3]{0, 0, 1};  // Up, in sensor axes.
 bool gravityValid = false;
+float posture[3]{0, 0, 1};  // How it is held (up, sensor axes) for follow gravity; see updatePosture.
 float sampleDt = 0;         // Seconds since the previous sample, 0 when unknown.
 uint32_t sampleCount = 0, rateWindowMs = 0, rateWindowCount = 0;
 float sampleHz = 0;
@@ -240,7 +244,7 @@ void followed(const float *in, float *out) {
   orientation(roles);
   float own[3], up[3];
   toRoles(roles, in, own);
-  toRoles(roles, gravity, up);
+  toRoles(roles, posture, up);
   const float size = hypotf(up[1], up[2]);
   if (size < 0.2f) return;  // Pointing straight up or down: level forward is undefined.
   const float forward[3] = {(1 - up[0] * up[0]) / size, -up[0] * up[1] / size, -up[0] * up[2] / size};
@@ -350,6 +354,21 @@ void updateGravity() {
   for (int i = 0; i < 3; ++i) gravity[i] = size > 0 ? g[i] / size : g[i];
 }
 
+// How it is held, for follow gravity: the gravity estimate, followed only while turning slowly and
+// over kPostureTauS. A quick flick or twirl keeps the mapping it started with (its own roll would
+// otherwise turn its pitch and twist sideways half way); holding it a new way is taken up after.
+void updatePosture() {
+  if (!settings.followSteady || sampleDt <= 0) {
+    memcpy(posture, gravity, sizeof(posture));
+    return;
+  }
+  if (sqrtf(dot3(rate, rate)) >= kPostureStillDps) return;
+  const float blend = min(1.0f, sampleDt / kPostureTauS);
+  for (int i = 0; i < 3; ++i) posture[i] += (gravity[i] - posture[i]) * blend;
+  const float size = sqrtf(dot3(posture, posture));
+  for (int i = 0; i < 3; ++i) posture[i] = size > 0 ? posture[i] / size : gravity[i];
+}
+
 // Re-measures the gyro bias over each second the controller is truly at rest (see kStillWindow).
 void trackDrift(const float *gyro) {
   // The accelerometer smoothed over about 50 ms: its noise (a few mg) stays well inside the
@@ -427,6 +446,7 @@ bool updateImu(uint32_t nowMs, uint32_t nowUs) {
     angle[axis] += rate[axis] * sampleDt;
   }
   updateGravity();
+  updatePosture();
   return sampleDt > 0;
 }
 
@@ -791,6 +811,7 @@ bool applySetting(const char *key, const char *value) {
   if (!strcmp(key, "follow_gravity_roll")) return parseBool(value, s.followRoll);
   if (!strcmp(key, "follow_gravity_pitch")) return parseBool(value, s.followPitch);
   if (!strcmp(key, "follow_gravity_twist")) return parseBool(value, s.followTwist);
+  if (!strcmp(key, "follow_gravity_steady")) return parseBool(value, s.followSteady);
   if (!strcmp(key, "edge_turn")) return parseBool(value, s.edgeTurn);
   if (!strcmp(key, "edge_angle")) return parseNumber(value, 5, 90, s.edgeAngle);
   if (!strcmp(key, "edge_angle_y")) return parseNumber(value, 0, 90, s.edgeAngleY);
@@ -824,15 +845,15 @@ bool validSettings(const Settings &s) {
 void loadSettings() {
   Settings stored;
   prefs.begin("ggmouse", true);
-  const bool found = prefs.getBytesLength("s3") == sizeof(Settings) &&
-                     prefs.getBytes("s3", &stored, sizeof(Settings)) == sizeof(Settings);
+  const bool found = prefs.getBytesLength("s4") == sizeof(Settings) &&
+                     prefs.getBytes("s4", &stored, sizeof(Settings)) == sizeof(Settings);
   prefs.end();
   if (found && validSettings(stored)) settings = stored;
 }
 
 bool saveSettings() {
   if (!prefs.begin("ggmouse", false)) return false;
-  const bool ok = prefs.putBytes("s3", &settings, sizeof(Settings)) == sizeof(Settings);
+  const bool ok = prefs.putBytes("s4", &settings, sizeof(Settings)) == sizeof(Settings);
   prefs.end();
   return ok;
 }
@@ -857,10 +878,10 @@ void printSettings(const char *tag, const Settings &s) {
                 "\"acceleration\":%g,",
                 a[0], a[1], a[2], a[3], a[4], s.pointerSpeed, s.xSpeed, s.ySpeed, s.zSpeed, s.acceleration);
   Serial.printf("\"follow_gravity_roll\":%s,\"follow_gravity_pitch\":%s,\"follow_gravity_twist\":%s,"
-                "\"edge_turn\":%s,\"edge_angle\":%g,\"edge_angle_y\":%g,\"edge_speed\":%g,"
+                "\"follow_gravity_steady\":%s,\"edge_turn\":%s,\"edge_angle\":%g,\"edge_angle_y\":%g,\"edge_speed\":%g,"
                 "\"edge_acceleration\":%g,",
                 s.followRoll ? "true" : "false", s.followPitch ? "true" : "false",
-                s.followTwist ? "true" : "false", s.edgeTurn ? "true" : "false", s.edgeAngle, s.edgeAngleY,
+                s.followTwist ? "true" : "false", s.followSteady ? "true" : "false", s.edgeTurn ? "true" : "false", s.edgeAngle, s.edgeAngleY,
                 s.edgeSpeed, s.edgeAcceleration);
   Serial.printf("\"scroll_axis_y\":\"%s\",\"scroll_axis_x\":\"%s\",\"scroll_distance\":%g,"
                 "\"scroll_smoothing\":%g,\"scroll_mode\":\"%s\",\"scroll_speed\":%g,\"scroll_deadzone\":%g,"

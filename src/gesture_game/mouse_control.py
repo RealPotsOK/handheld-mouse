@@ -115,6 +115,9 @@ class MouseSettings:
     follow_gravity: bool = True   # Master switch for follow_gravity_axes (see _world_rate).
     follow_gravity_axes: tuple[bool, bool, bool] = (False, True, True)  # Roll, pitch, twist.
     gravity_tau_s: float = 0.5    # How fast the gravity estimate follows the accelerometer.
+    posture_tau_s: float = 0.3    # Follow gravity follows how it is held, not the movement: the
+    posture_still_dps: float = 60.0  # posture catches up over about this long, only while turning
+                                     # slower than this, so a flick's own roll doesn't re-map it.
     menu_step_deg: float = 8.0    # In a context menu: tilt this far for one arrow step ...
     menu_rearm_deg: float = 5.0   # ... and come back within this for the next one.
     menu_repeat_delay_s: float = 0.45  # Holding the tilt repeats after this ...
@@ -222,6 +225,7 @@ class MouseController:
         self._recorded: str | None = None              # The last recording's file.
         self._frame_step = (0, 0)                      # Pointer points this frame moved (recording).
         self._scroll_up0: list[float] | None = None    # Speed mode: which way was up when pressed.
+        self._posture: list[float] | None = None       # How it is held (follow gravity); see _update_posture.
         self._edge_ref: tuple | None = None            # Edge turning: (angles, up) at the centre.
         self._edge_angles: tuple[float, float] | None = None  # Edge turning: (right, down) degrees from it.
         self._last_click: tuple[float, float, float, int] | None = None
@@ -391,6 +395,7 @@ class MouseController:
                 dt = ((frame.device_us - previous_us) % (1 << 32)) / 1e6
                 dt = dt if 0 < dt <= 0.05 else None
             self._update_gravity(frame.accel_mg, rates, dt)
+            self._update_posture(rates, dt)
             if self._state != "ARMED":
                 self._previous_physical = frame.buttons
                 self._previous_buttons = self._logical(frame.buttons)
@@ -758,6 +763,25 @@ class MouseController:
             return sign * rates[index]
         return sign * self._followed(rates)[index]
 
+    def _update_posture(self, rates, dt) -> None:
+        """How the controller is held (up, sensor axes) for follow gravity: the gravity estimate,
+        but only followed while turning slowly and over posture_tau_s. A fast movement (a flick
+        that rolls and pitches together) keeps the mapping it started with, so its pitch stays up /
+        down and its roll left / right; holding it a new way (on its side) is taken up after."""
+        g = self._gravity
+        if g is None:
+            return
+        if self._posture is None or dt is None:
+            self._posture = list(g)
+            return
+        speed = math.sqrt(sum(r * r for r in rates)) if rates is not None else 0.0
+        if speed >= self.settings.posture_still_dps:
+            return
+        blend = min(1.0, dt / self.settings.posture_tau_s) if self.settings.posture_tau_s > 0 else 1.0
+        p = [old + (new - old) * blend for old, new in zip(self._posture, g, strict=True)]
+        size = math.sqrt(sum(v * v for v in p)) or 1.0
+        self._posture = [v / size for v in p]
+
     def _followed(self, rates) -> list[float]:
         """Rates (sensor axes) with the chosen roll / pitch / twist following gravity.
 
@@ -770,7 +794,7 @@ class MouseController:
         back to sensor axes, so the axis settings stay raw sensor axes either way.
         """
         own = self._to_controller(rates)
-        up = [self._upright * value for value in self._to_controller(self._gravity)]
+        up = [self._upright * value for value in self._to_controller(self._posture or self._gravity)]
         size = math.hypot(up[1], up[2])
         if size < 0.2:
             return list(rates)  # Pointing straight up or down: level forward is undefined.

@@ -245,6 +245,21 @@ int main() {
   send("set follow_gravity_pitch true\n");
   level();
 
+  // A quick flick keeps the mapping it started with: rolling 60 deg while pitching 30 deg in 0.1 s,
+  // all of the pitch still goes down (its own roll doesn't turn it sideways half way).
+  send("set follow_gravity_roll true\nset follow_gravity_twist true\n");
+  reset(); turn(0, 300, 0); run(0.1f); turn(0, 0, 0); run(0.05f);
+  long pitchOnly = moveY;
+  level();
+  reset(); turn(600, 300, 0); run(0.1f); turn(0, 0, 0); run(0.05f);
+  CHECK(labs(moveY - pitchOnly) <= pitchOnly / 20, "quick flick rolling and pitching: all the pitch goes down: dy=%ld (pitch alone %ld)", moveY, pitchOnly);
+  level();
+  send("set follow_gravity_steady false\n");
+  reset(); turn(600, 300, 0); run(0.1f); turn(0, 0, 0); run(0.05f);
+  CHECK(moveY < pitchOnly * 8 / 10, "steady off: follows the flick's own roll at once, so less goes down: dy=%ld", moveY);
+  send("set follow_gravity_steady true\nset follow_gravity_roll false\n");
+  level();
+
   // Edge turning: past the edge it keeps moving, like a joystick.
   send("set edge_turn true\nset edge_angle 20\n");
   press(THUMB, 0.05f); press(THUMB, 0.05f);  // Off and on again: the centre is here.

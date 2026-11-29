@@ -673,7 +673,7 @@ def rolled(degrees, settings=FLAT):
     """Armed held normally, then rolled right (movement off, so the roll moves nothing)."""
     rig = Rig(settings).armed()
     rig.run(100, rate=(degrees / 0.5, 0, 0))  # Over 0.5 s.
-    rig.run(20)
+    rig.run(600)  # Held there: follow gravity takes up how it's held.
     toggle_on(rig)
     return rig
 
@@ -724,8 +724,9 @@ def test_a_small_roll_while_moving_right_blends_a_little_twist_into_up_and_down(
     rig = Rig(FLAT).armed()
     toggle_on(rig)
     rig.run(50, rate=(120, 0, 0))  # Roll 30 degrees right: moves the pointer right ...
+    rig.run(300)  # ... and held there,
     y = rig.sink.y
-    rig.run(40, rate=(0, 0, -40))  # ... so now twist moves it up / down about half as much.
+    rig.run(40, rate=(0, 0, -40))  # ... now twist moves it up / down about half as much.
     upright = pointer_travel((0, 40, 0), settings=FLAT)[1]
     assert rig.sink.y - y == pytest.approx(upright * 0.5, abs=3)
 
@@ -736,7 +737,7 @@ def test_arming_while_lying_on_its_side_does_not_reverse_up_and_down():
     rig.gravity = [0.0, -0.98, -0.05]  # On its side on the desk, Z reading slightly negative.
     rig.armed()
     rig.run(100, rate=(180, 0, 0))  # Picked up: rolled back to upright (Z up).
-    rig.run(20)
+    rig.run(600)  # Held there: follow gravity takes up how it's held.
     assert rig.mouse.snapshot()["roll_deg"] == pytest.approx(0, abs=3)
     toggle_on(rig)
     rig.run(40, rate=(0, 40, 0))  # Pitch down moves the pointer down, as held normally.
@@ -798,7 +799,7 @@ def test_follow_gravity_works_with_a_rotated_sensor():
     rig = mounted("+y", "-x", (-1, 0, 0), settings)
     assert rig.mouse.roll_deg() == pytest.approx(0, abs=2)  # Held normally: not rolled.
     rig.run(100, rate=(0, 180, 0))  # Roll right 90 degrees (about the sensor's Y).
-    rig.run(20)
+    rig.run(600)  # Held there: follow gravity takes up how it's held.
     assert rig.mouse.roll_deg() == pytest.approx(90, abs=3)
     toggle_on(rig)
     rig.run(40, rate=(0, 0, -40))  # Pitch (sensor -Z) is sideways in the world now: no up / down.
@@ -816,7 +817,7 @@ def pitched_up(degrees, settings):
     """Armed held normally, then nose up (movement off, so the pitch moves nothing)."""
     rig = Rig(settings).armed()
     rig.run(100, rate=(0, -degrees / 0.5, 0))  # +Y is nose down; over 0.5 s.
-    rig.run(20)
+    rig.run(600)  # Held there: follow gravity takes up how it's held.
     toggle_on(rig)
     return rig
 
@@ -1042,3 +1043,17 @@ def test_recording_writes_every_frame_and_what_the_pointer_did(tmp_path):
     assert sum(int(line.split(",")[-2]) for line in lines[1:]) == rig.sink.travel[0] - start
     assert float(lines[1].split(",")[2]) == pytest.approx(40, abs=0.5)
     assert rig.mouse.snapshot()["recorded"] == str(path) and rig.mouse.snapshot()["recording"] is None
+
+
+def test_a_quick_flick_keeps_the_mapping_it_started_with():
+    # A fast flick that rolls right and pitches down together: its own roll must not turn its pitch
+    # sideways half way (that bent bottom-right flicks up), so the pitch moves it down all the way.
+    down = pointer_travel((0, 300, 0), frames=20, settings=FLAT)[1]  # The pitch alone, upright.
+    rig = Rig(FLAT).armed()
+    toggle_on(rig)
+    rig.run(20, rate=(600, 300, 0))  # 60 degrees of roll and 30 of pitch in 0.1 s.
+    assert rig.sink.y - 400 == pytest.approx(down, rel=0.05)
+    instant = Rig(replace(FLAT, posture_still_dps=1e9, posture_tau_s=0.0)).armed()
+    toggle_on(instant)
+    instant.run(20, rate=(600, 300, 0))  # Following the roll at once: much of the pitch goes sideways.
+    assert instant.sink.y - 400 < down * 0.8
