@@ -70,7 +70,8 @@ std::string serialIn, serialOut;
 void HWCDC::begin(int) {}
 int HWCDC::available() { return (int)serialIn.size(); }
 int HWCDC::read() { int c = serialIn[0]; serialIn.erase(0, 1); return c; }
-int HWCDC::availableForWrite() { return 4096; }
+int simCdcFree = 64;  // Like the ESP32 USB CDC: a small transmit buffer (64 bytes), free when the computer reads.
+int HWCDC::availableForWrite() { return simCdcFree; }
 void HWCDC::print(const char *s) { serialOut += s; }
 void HWCDC::print(const String &s) { serialOut += s.s; }
 void HWCDC::print(char c) { serialOut += c; }
@@ -278,6 +279,13 @@ int main() {
   level();
   serialOut.clear(); serialIn = "live on\n"; run(0.2f);
   CHECK(has("live {\"pins\":") && has("\"imu\":1") && has("\"roll\":0"), "live stream for the settings page: %.120s", serialOut.c_str());
+  send("live off\n");
+
+  // The page went away without "live off": the buffer stays full, so live waits instead of writing.
+  serialIn = "live on\n"; run(0.05f); simCdcFree = 0; serialOut.clear(); run(0.3f);
+  CHECK(!has("live {"), "live: nothing written while nobody reads (transmit buffer full)");
+  simCdcFree = 64; run(0.2f);
+  CHECK(has("live {"), "live: starts again once the buffer empties");
   send("live off\n");
 
   // Unplugged and no Bluetooth connection: nothing is queued up.

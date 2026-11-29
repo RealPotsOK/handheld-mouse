@@ -883,7 +883,13 @@ void sendLive(uint32_t nowMs) {
     rateWindowMs = nowMs;
     rateWindowCount = sampleCount;
   }
-  if (!liveOn || nowMs - liveAt < 50 || Serial.availableForWrite() < 320) return;
+  // Only while the computer is reading: its transmit buffer is small (64 bytes on the ESP32-S3) and
+  // empties as the page reads it. If the page went away, the buffer stays full and this skips, so
+  // the mouse never waits on a write nobody reads.
+  static int roomiest = 0;
+  const int room = Serial.availableForWrite();
+  roomiest = max(roomiest, room);
+  if (!liveOn || nowMs - liveAt < 50 || room == 0 || room < roomiest / 2) return;
   liveAt = nowMs;
   uint8_t pressed = 0;
   for (int i = 0; i < kButtonCount; ++i) pressed |= button[i].pressed ? 1 << i : 0;
