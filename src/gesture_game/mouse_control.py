@@ -218,6 +218,9 @@ class MouseController:
         self.scroll_log_path: Path | None = None       # Each scroll hold is written here when released.
         self._scroll_log: list[tuple] = []
         self._scroll_holds = 0                         # Scroll holds logged since the app started.
+        self._recording: dict | None = None            # Recording every frame: path, until, rows.
+        self._recorded: str | None = None              # The last recording's file.
+        self._frame_step = (0, 0)                      # Pointer points this frame moved (recording).
         self._scroll_up0: list[float] | None = None    # Speed mode: which way was up when pressed.
         self._edge_ref: tuple | None = None            # Edge turning: (angles, up) at the centre.
         self._edge_angles: tuple[float, float] | None = None  # Edge turning: (right, down) degrees from it.
@@ -380,6 +383,7 @@ class MouseController:
         with self._lock:
             frame = self._wired(frame)
             self._last_rates = rates
+            self._frame_step = (0, 0)
             previous_us = self._previous_device_us
             self._previous_device_us = frame.device_us
             dt = None
@@ -390,12 +394,44 @@ class MouseController:
             if self._state != "ARMED":
                 self._previous_physical = frame.buttons
                 self._previous_buttons = self._logical(frame.buttons)
+                self._record(frame, rates, now)
                 return
             try:
                 self._process(frame, rates, now, previous_us)
             except MouseOutputError as error:
                 self._error = str(error)
                 self.disarm(f"Mouse output failed: {error}", state="FAULT")
+            finally:
+                self._record(frame, rates, now)
+
+    def start_recording(self, path: Path, seconds: float) -> None:
+        """Record every frame for `seconds` (gyro, accelerometer, gravity estimate, what the pointer
+        did), then write it to `path` as CSV, for looking at how a movement comes out."""
+        with self._lock:
+            self._recording = {"path": path, "until": self.clock() + seconds, "rows": []}
+
+    def _record(self, frame, rates, now: float) -> None:
+        recording = self._recording
+        if recording is None:
+            return
+        g = self._gravity or (0.0, 0.0, 0.0)
+        r = rates or (0.0, 0.0, 0.0)
+        recording["rows"].append(
+            f"{now:.4f},{frame.device_us},{r[0]:.2f},{r[1]:.2f},{r[2]:.2f},"
+            f"{frame.accel_mg[0]},{frame.accel_mg[1]},{frame.accel_mg[2]},{g[0]:.4f},{g[1]:.4f},{g[2]:.4f},"
+            f"{int(self._moving)},{int(self._paused(frame.buttons))},{frame.buttons},{self._frame_step[0]},{self._frame_step[1]}"
+        )
+        if now < recording["until"]:
+            return
+        self._recording = None
+        header = ("t_s,device_us,gyro_x,gyro_y,gyro_z,accel_x_mg,accel_y_mg,accel_z_mg,up_x,up_y,up_z,"
+                  "moving,paused,buttons,points_x,points_y")
+        try:
+            recording["path"].parent.mkdir(parents=True, exist_ok=True)
+            recording["path"].write_text(header + "\n" + "\n".join(recording["rows"]) + "\n", encoding="utf-8")
+            self._recorded = str(recording["path"])
+        except OSError as error:
+            self._recorded = f"Could not write {recording['path']}: {error}"
 
     def _process(self, frame, rates, now, previous_us) -> None:
         settings = self.settings
@@ -473,6 +509,7 @@ class MouseController:
         if step_x or step_y:
             self._remainder[0] -= step_x
             self._remainder[1] -= step_y
+            self._frame_step = (step_x, step_y)
             self._move_to(x + step_x, y + step_y, step_x, step_y)
 
     # Buttons ---------------------------------------------------------------------------------
@@ -875,6 +912,9 @@ class MouseController:
                 "paused": armed and self._paused(self._previous_physical),
                 "roll_deg": None if (roll := self.roll_deg()) is None else round(roll),
                 "edge_deg": None if self._edge_angles is None else [round(a, 1) for a in self._edge_angles],
+                "recording": None if self._recording is None
+                else max(0.0, round(self._recording["until"] - self.clock(), 1)),
+                "recorded": self._recorded,
                 "menu": self._menu is not None,
                 "auto_arm": self.auto_arm,
                 "buttons_down": [name for name, bit in BUTTON_BITS.items() if self._previous_physical & bit],

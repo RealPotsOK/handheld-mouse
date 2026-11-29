@@ -65,7 +65,7 @@ constexpr uint8_t kSync0 = 0xA5;
 constexpr uint8_t kSync1 = 0x5A;
 constexpr uint32_t kSampleIntervalUs = 5000;  // 200 Hz
 constexpr uint32_t kDebounceMs = 15;
-constexpr float kGyroScale = 65.5f;           // LSB per deg/s at +/-500 deg/s
+constexpr float kGyroScale = 32.8f;           // LSB per deg/s at +/-1000 deg/s (fast flicks don't clip)
 constexpr float kAccelScale = 8192.0f;        // LSB per g at +/-4 g
 
 // Startup calibration: this many consecutive still samples (1 s).
@@ -73,8 +73,15 @@ constexpr unsigned kCalibrationSamples = 200;
 // Stillness: every axis within this many deg/s of the bias estimate.
 constexpr float kStillRate = 2.5f;
 // After this many still samples, keep refining the bias slowly (drift tracking).
-constexpr unsigned kStillSamplesForTracking = 300;
-constexpr float kBiasTrackingRate = 0.002f;
+// Drift tracking: the gyro's bias is re-measured only when the controller is truly at rest (set
+// down): for a whole second the gyro wobbles less than kStillGyroSpread and the smoothed
+// accelerometer less than kStillAccelSpread on every axis. A hand turning slowly is not at rest,
+// so slow movement is never mistaken for drift and eaten (it was, below 2.5 deg/s, and the bias
+// could creep along with it). The bias also stays within kBiasLimit of the power-up one.
+constexpr unsigned kStillWindow = 200;      // 1 s of samples.
+constexpr float kStillGyroSpread = 0.8f;    // deg/s, max - min per axis over the window.
+constexpr float kStillAccelSpread = 0.012f; // g, max - min per axis (about 0.7 degrees of tilt).
+constexpr float kBiasLimit = 1.5f;          // deg/s from the power-up bias.
 
 constexpr const char *kServiceUuid = "aa790001-3603-46dd-97fa-1a24bf51fa5d";
 constexpr const char *kInputUuid = "aa790002-3603-46dd-97fa-1a24bf51fa5d";
@@ -103,7 +110,14 @@ unsigned calibrationCount = 0;
 float calibrationSum[3]{};
 float calibrationFirst[3]{};
 float bias[3]{};
-unsigned stillSamples = 0;
+unsigned stillSamples = 0;  // Samples in a row within kStillRate of the bias (the frame's still flag).
+float calibratedBias[3]{};
+struct StillWindow {
+  unsigned count = 0;
+  float gyroLow[3], gyroHigh[3], accelLow[3], accelHigh[3];
+  double gyroSum[3];
+};
+StillWindow stillWindow;
 double angle[3]{};  // degrees, cumulative
 int16_t accelMilliG[3]{};
 
@@ -143,7 +157,7 @@ bool configureImu() {
          writeRegister(0x6B, 0x01) &&  // Wake, X gyro PLL clock.
          writeRegister(0x1A, 0x03) &&  // 44 Hz low-pass, 1 kHz internal rate.
          writeRegister(0x19, 4) &&     // 1 kHz / (1 + 4) = 200 Hz output.
-         writeRegister(0x1B, 0x08) &&  // Gyro +/-500 deg/s.
+         writeRegister(0x1B, 0x10) &&  // Gyro +/-1000 deg/s.
          writeRegister(0x1C, 0x08);    // Accel +/-4 g.
 }
 
@@ -151,6 +165,7 @@ void restartCalibration() {
   imuReady = false;
   calibrationCount = 0;
   stillSamples = 0;
+  stillWindow.count = 0;
 }
 
 int16_t be16(const uint8_t *bytes) { return static_cast<int16_t>((bytes[0] << 8) | bytes[1]); }
@@ -171,9 +186,48 @@ void calibrate(const float *rate) {
     calibrationSum[axis] += rate[axis];
   }
   if (++calibrationCount == kCalibrationSamples) {
-    for (unsigned axis = 0; axis < 3; ++axis) bias[axis] = calibrationSum[axis] / kCalibrationSamples;
+    for (unsigned axis = 0; axis < 3; ++axis) bias[axis] = calibratedBias[axis] = calibrationSum[axis] / kCalibrationSamples;
     imuReady = true;
   }
+}
+
+
+// Re-measures the gyro bias over each second the controller is truly at rest (see kStillWindow).
+void trackDrift(const float *gyro) {
+  // The accelerometer smoothed over about 50 ms: its noise stays well inside the spread allowed,
+  // while tilting by a degree (about 17 mg) does not.
+  static float smooth[3];
+  for (unsigned axis = 0; axis < 3; ++axis) {
+    const float g = accelMilliG[axis] / 1000.0f;
+    smooth[axis] = stillWindow.count ? smooth[axis] + (g - smooth[axis]) * 0.1f : g;
+  }
+  StillWindow &w = stillWindow;
+  bool steady = w.count > 0;
+  for (unsigned axis = 0; steady && axis < 3; ++axis) {
+    const float gyroLow = min(w.gyroLow[axis], gyro[axis]), gyroHigh = max(w.gyroHigh[axis], gyro[axis]);
+    const float accelLow = min(w.accelLow[axis], smooth[axis]), accelHigh = max(w.accelHigh[axis], smooth[axis]);
+    steady = gyroHigh - gyroLow <= kStillGyroSpread && accelHigh - accelLow <= kStillAccelSpread;
+  }
+  if (!steady) w.count = 0;  // Moved: start a new window from this sample.
+  for (unsigned axis = 0; axis < 3; ++axis) {
+    if (!w.count) {
+      w.gyroLow[axis] = w.gyroHigh[axis] = gyro[axis];
+      w.accelLow[axis] = w.accelHigh[axis] = smooth[axis];
+      w.gyroSum[axis] = 0;
+    }
+    w.gyroLow[axis] = min(w.gyroLow[axis], gyro[axis]);
+    w.gyroHigh[axis] = max(w.gyroHigh[axis], gyro[axis]);
+    w.accelLow[axis] = min(w.accelLow[axis], smooth[axis]);
+    w.accelHigh[axis] = max(w.accelHigh[axis], smooth[axis]);
+    w.gyroSum[axis] += gyro[axis];
+  }
+  if (++w.count < kStillWindow) return;
+  for (unsigned axis = 0; axis < 3; ++axis) {
+    const float mean = static_cast<float>(w.gyroSum[axis] / w.count);
+    const float wanted = constrain(mean, calibratedBias[axis] - kBiasLimit, calibratedBias[axis] + kBiasLimit);
+    bias[axis] += (wanted - bias[axis]) * 0.5f;
+  }
+  w.count = 0;
 }
 
 void updateImu(uint32_t nowMs, uint32_t nowUs) {
@@ -215,11 +269,7 @@ void updateImu(uint32_t nowMs, uint32_t nowUs) {
     if (fabsf(rate[axis] - bias[axis]) > kStillRate) still = false;
   }
   stillSamples = still ? min(stillSamples + 1, 100000u) : 0;
-  if (stillSamples >= kStillSamplesForTracking) {
-    for (unsigned axis = 0; axis < 3; ++axis) {
-      bias[axis] += (rate[axis] - bias[axis]) * kBiasTrackingRate;
-    }
-  }
+  trackDrift(rate);
 
   if (elapsedUs > 50000) return;  // Skip integration across stalls.
   const double seconds = elapsedUs / 1000000.0;

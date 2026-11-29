@@ -1026,3 +1026,19 @@ def test_edge_turning_is_off_by_default_and_ignores_up_down_unless_set():
     moved = rig.sink.travel[1]
     rig.run(200)
     assert rig.sink.travel[1] - moved == pytest.approx(1600, abs=5)  # 40° past x 40 for 1 s.
+
+
+def test_recording_writes_every_frame_and_what_the_pointer_did(tmp_path):
+    rig = Rig(MouseSettings(acceleration=0.0, axis_yaw="off", follow_gravity=False)).armed()
+    toggle_on(rig)
+    path = tmp_path / "recording.csv"
+    rig.mouse.start_recording(path, 0.5)
+    assert rig.mouse.snapshot()["recording"] == 0.5
+    start = rig.sink.travel[0]
+    rig.run(60, rate=(40, 0, 0))
+    rig.run(60)
+    lines = path.read_text().splitlines()
+    assert lines[0].startswith("t_s,device_us,gyro_x") and len(lines) == 101  # 0.5 s of frames.
+    assert sum(int(line.split(",")[-2]) for line in lines[1:]) == rig.sink.travel[0] - start
+    assert float(lines[1].split(",")[2]) == pytest.approx(40, abs=0.5)
+    assert rig.mouse.snapshot()["recorded"] == str(path) and rig.mouse.snapshot()["recording"] is None

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import time
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
@@ -175,6 +176,14 @@ def create_app(
         mouse.configure(new.mouse_settings(), new.buttons, new.auto_arm)
         current["settings"], current["load_error"] = new, None
         return settings_reply()
+
+    @app.post("/api/record", dependencies=[Depends(require_local)])
+    async def record(seconds: float = 20):
+        """Record every frame for a few seconds into data/recording-<time>.csv."""
+        seconds = max(1.0, min(60.0, seconds))
+        path = config.data_dir / f"recording-{time.strftime('%Y%m%d-%H%M%S')}.csv"
+        mouse.start_recording(path, seconds)
+        return {"file": str(path), "seconds": seconds}
 
     @app.post("/api/controller/recalibrate")
     async def recalibrate():

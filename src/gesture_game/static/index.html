@@ -131,6 +131,18 @@
     </div>
   </section>
 
+  <section class="card" id="app-record-card">
+    <h2>Record a movement</h2>
+    <p class="muted small" style="margin:0 0 8px">Records every motion reading (200 a second) and what the pointer did,
+      into a file in the data folder, for looking at exactly how a movement comes out.</p>
+    <div class="row">
+      <select id="app-record-seconds" style="width:auto"><option value="5">5 s</option><option value="10">10 s</option>
+        <option value="20" selected>20 s</option><option value="30">30 s</option></select>
+      <button id="app-record">Record</button>
+      <span class="small" id="app-record-status"></span>
+    </div>
+  </section>
+
   <section class="card">
     <h2>Controller</h2>
     <div class="row">
@@ -349,6 +361,11 @@
     $("roll").textContent = live && m.roll_deg !== null && m.roll_deg !== undefined
       ? `${m.roll_deg > 0 ? "+" : ""}${m.roll_deg}° (0° = held normally)` : "–";
     renderAxes(m.rates);
+    if (m.recording !== undefined) {
+      $("app-record").disabled = m.recording !== null;
+      $("app-record-status").textContent = m.recording !== null ? `Recording… ${Math.ceil(m.recording)} s`
+        : m.recorded ? `Saved: ${m.recorded}` : "";
+    }
     const edge = m.edge_deg;
     $("edge_live").textContent = !edge ? "– (turn pointer movement on to see it)"
       : `${Math.abs(edge[0]).toFixed(0)}° ${edge[0] >= 0 ? "right" : "left"}, ${Math.abs(edge[1]).toFixed(0)}° ${edge[1] >= 0 ? "down" : "up"} from the centre`;
@@ -733,6 +750,7 @@
   $("arm").onclick = () => post("/api/mouse/arm");
   $("disarm").onclick = () => post("/api/mouse/disarm");
   $("recalibrate").onclick = () => post("/api/controller/recalibrate");
+  $("app-record").onclick = () => post("/api/record?seconds=" + $("app-record-seconds").value);
   $("save").onclick = saveSettings;
   $("reload").onclick = () => { dirty = false; location.reload(); };
   $("defaults").onclick = () => { fillForm(info.defaults); changed(); };

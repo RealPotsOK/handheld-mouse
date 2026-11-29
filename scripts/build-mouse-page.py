@@ -32,7 +32,7 @@ LABELS = {"buttons": BUTTON_LABELS, "roles": ROLES, "axes": AXIS_LABELS, "pins":
 
 CSS = """
   /* Mouse firmware page: no arming (the controller is always a mouse). */
-  #arm, #disarm, #auto-badge, details[data-key="arming"] { display: none !important; }
+  #arm, #disarm, #auto-badge, details[data-key="arming"], #app-record-card { display: none !important; }
   #connect-card .row { justify-content: space-between; }
 """
 
